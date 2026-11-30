@@ -49,14 +49,14 @@ PLIST
 codesign --force --sign - "$APP"
 
 agent() {
-  local label="$1" program="$2" keepalive="$3"
+  local label="$1" program="$2" keepalive="$3" argument="${4:-}"
   cat > "$AGENTS/$label.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key><string>$label</string>
-  <key>ProgramArguments</key><array><string>$program</string></array>
+  <key>ProgramArguments</key><array><string>$program</string>${argument:+<string>$argument</string>}</array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><$keepalive/>
   <key>ThrottleInterval</key><integer>30</integer>
@@ -68,9 +68,9 @@ PLIST
 }
 
 agent app.pling.watcher "$WATCHER" true
-agent app.pling.menu "$APP/Contents/MacOS/Pling" false
+agent app.pling.menu "$APP/Contents/MacOS/Pling" false --login
 
-echo "Installed. Look for the Pling icon in your menu bar."
+echo "Installed. Open Pling from Applications, or click its icon in the menu bar."
 if (( REBUILD_WATCHER )); then
   echo "The watcher was rebuilt: allow pling-watcher in System Settings > Privacy & Security > Accessibility."
 fi

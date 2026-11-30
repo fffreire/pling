@@ -358,9 +358,56 @@ struct PlingMenu: View {
   }
 }
 
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+  static let model = Model()
+  private var window: NSWindow?
+
+  static let showWindowNotification = Notification.Name("app.pling.menu.show")
+
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+      .filter { $0.processIdentifier != getpid() }
+    if !others.isEmpty {
+      if !CommandLine.arguments.contains("--login") {
+        DistributedNotificationCenter.default().postNotificationName(
+          Self.showWindowNotification, object: nil, deliverImmediately: true)
+      }
+      NSApp.terminate(nil)
+      return
+    }
+    DistributedNotificationCenter.default().addObserver(
+      forName: Self.showWindowNotification, object: nil, queue: .main
+    ) { _ in
+      MainActor.assumeIsolated { self.showWindow() }
+    }
+    if !CommandLine.arguments.contains("--login") { showWindow() }
+  }
+
+  func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    showWindow()
+    return false
+  }
+
+  func showWindow() {
+    if window == nil {
+      let created = NSWindow(
+        contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+      created.title = "Pling"
+      created.contentView = NSHostingView(rootView: PlingMenu(model: Self.model))
+      created.isReleasedWhenClosed = false
+      created.center()
+      window = created
+    }
+    NSApp.activate(ignoringOtherApps: true)
+    window?.makeKeyAndOrderFront(nil)
+  }
+}
+
 @main
 struct PlingApp: App {
-  @StateObject private var model = Model()
+  @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+  @ObservedObject private var model = AppDelegate.model
 
   var body: some Scene {
     MenuBarExtra {

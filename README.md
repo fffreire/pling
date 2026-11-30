@@ -41,7 +41,7 @@ Then:
 2. **Turn off Discord's own sound:** in Discord, open **User Settings → Notifications → Sounds** and switch off **Message**. Keep desktop notifications on.
 3. **Still hear two chimes?** Open **System Settings → Notifications → Discord**, switch off **Play sound for notification**, and keep the style on **Banners** or **Alerts**.
 
-Click the Pling icon in the menu bar to choose a sound, add your own, get free sounds, set the volume, or pause Pling.
+Open **Pling** from Applications (or click its icon in the menu bar) to choose a sound, add your own, get free sounds, set the volume, or pause Pling. On MacBooks with a notch, a crowded menu bar can hide the icon, so opening it from Applications always works.
 
 ### Updating
 
