@@ -37,7 +37,7 @@ This builds `/Applications/Pling.app` and starts it at login with the Glass soun
 Then:
 
 1. **Allow it to read notifications:** open **System Settings → Privacy & Security → Full Disk Access**, click **+**, press **Cmd + Shift + G**, paste `/Applications/Pling.app/Contents/MacOS/Pling`, click **Open**, and switch it on.
-2. **Restart Pling:** `./install.sh`
+2. **Restart Pling:** `./set-sound.sh` (this restarts it without rebuilding)
 3. **Turn off Discord's own sound:** in Discord, open **User Settings → Notifications → Sounds** and switch off **Message**. Keep desktop notifications on, since Pling reacts to them.
 4. **Still hear two chimes?** Open **System Settings → Notifications → Discord** and switch off **Play sound for notification**. Leave banners on.
 
