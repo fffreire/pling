@@ -1,12 +1,15 @@
+import AVFoundation
+import CoreServices
 import Foundation
 import SQLite3
 
 let discordBundleID = "com.hnc.discord"
 let defaultSound = "/System/Library/Sounds/Glass.aiff"
-let pollInterval: TimeInterval = 1.0
+let fallbackPollInterval: TimeInterval = 2.0
 
 let home = FileManager.default.homeDirectoryForCurrentUser.path
-let databasePath = home + "/Library/Group Containers/group.com.apple.usernoted/db2/db"
+let databaseDirectory = home + "/Library/Group Containers/group.com.apple.usernoted/db2"
+let databasePath = databaseDirectory + "/db"
 let logPath = home + "/Library/Logs/Pling.log"
 
 func log(_ message: String) {
@@ -44,24 +47,19 @@ func latestDiscordNotificationID() -> Int64? {
   return sqlite3_column_int64(statement, 0)
 }
 
-func play(_ soundPath: String) {
-  let process = Process()
-  process.executableURL = URL(fileURLWithPath: "/usr/bin/afplay")
-  process.arguments = [soundPath]
-  do {
-    try process.run()
-  } catch {
-    log("could not play \(soundPath): \(error)")
-  }
-}
-
 let arguments = Array(CommandLine.arguments.dropFirst())
 let testMode = arguments.contains("--test")
 let soundPath = arguments.first { !$0.hasPrefix("--") } ?? defaultSound
 
-guard FileManager.default.fileExists(atPath: soundPath) else {
-  log("sound file not found: \(soundPath)")
+guard let player = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: soundPath)) else {
+  log("cannot load sound file: \(soundPath)")
   exit(1)
+}
+player.prepareToPlay()
+
+func play() {
+  player.currentTime = 0
+  player.play()
 }
 
 guard let startID = latestDiscordNotificationID() else {
@@ -71,19 +69,44 @@ guard let startID = latestDiscordNotificationID() else {
 
 if testMode {
   log("test: database readable, latest Discord notification id \(startID), playing \(soundPath)")
-  play(soundPath)
+  play()
   Thread.sleep(forTimeInterval: 2)
   exit(0)
 }
 
-log("watching Discord notifications from id \(startID), sound \(soundPath)")
-var lastID = startID
-while true {
-  Thread.sleep(forTimeInterval: pollInterval)
-  guard let currentID = latestDiscordNotificationID() else { continue }
-  if currentID > lastID {
-    log("new Discord notification id \(currentID), playing sound")
-    play(soundPath)
+enum Watcher {
+  static var lastID: Int64 = 0
+  static var onNewNotification: () -> Void = {}
+
+  static func check() {
+    guard let currentID = latestDiscordNotificationID(), currentID > lastID else { return }
+    lastID = currentID
+    onNewNotification()
+    log("new Discord notification id \(currentID), played sound")
   }
-  lastID = max(lastID, currentID)
 }
+Watcher.lastID = startID
+Watcher.onNewNotification = play
+
+let streamCallback: FSEventStreamCallback = { _, _, _, _, _, _ in
+  Watcher.check()
+}
+guard
+  let stream = FSEventStreamCreate(
+    nil, streamCallback, nil, [databaseDirectory] as CFArray,
+    FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0,
+    FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer))
+else {
+  log("cannot watch the notification database")
+  exit(3)
+}
+FSEventStreamSetDispatchQueue(stream, DispatchQueue.main)
+FSEventStreamStart(stream)
+
+let fallbackTimer = DispatchSource.makeTimerSource(queue: DispatchQueue.main)
+fallbackTimer.schedule(deadline: .now() + fallbackPollInterval, repeating: fallbackPollInterval)
+fallbackTimer.setEventHandler(handler: Watcher.check)
+fallbackTimer.resume()
+
+log("watching Discord notifications from id \(startID), sound \(soundPath)")
+dispatchMain()

@@ -2,15 +2,16 @@
 
 Give Discord messages on your Mac a sound of your choice.
 
-Pling is a single file of about 90 lines of Swift ([`main.swift`](main.swift)). You can read all of it in two minutes.
+Pling is a single file of about 110 lines of Swift ([`main.swift`](main.swift)). You can read all of it in two minutes.
 
 ## What Pling does and doesn't touch
 
 To notice that Discord just showed a notification, Pling needs macOS **Full Disk Access**. macOS keeps the notification list in a protected location, and Full Disk Access is the only way any app can read it. That sounds like a lot, so here is exactly what Pling does with it:
 
-- **Reads one number and nothing else.** Once a second, Pling asks the macOS notification list for the ID of the newest Discord notification: `select max(rec_id) ... where identifier = 'com.hnc.discord'`. When that number goes up, it plays your sound.
+- **Reads one number and nothing else.** Whenever macOS updates its notification list, Pling asks it for the ID of the newest Discord notification: `select max(rec_id) ... where identifier = 'com.hnc.discord'`. When that number goes up, it plays your sound.
 - **Never reads your messages.** It doesn't look at notification text, titles, senders or any other app's notifications.
 - **Never opens any other file** on your computer, apart from the sound file you choose.
+- **Plays the sound itself.** The sound file is loaded once at startup, so it plays instantly.
 - **No internet.** Pling makes no network connections: no analytics, no update checks, no servers.
 - **Writes only one file:** a log line each time it plays a sound, in `~/Library/Logs/Pling.log`.
 - **Changes nothing.** It opens the notification list read-only.
@@ -35,18 +36,22 @@ This builds `/Applications/Pling.app` and starts it at login with the Glass soun
 
 Then:
 
-1. **Allow it to read notifications:** open **System Settings → Privacy & Security → Full Disk Access**, click **+**, choose **Applications → Pling**, and switch it on.
+1. **Allow it to read notifications:** open **System Settings → Privacy & Security → Full Disk Access**, click **+**, press **Cmd + Shift + G**, paste `/Applications/Pling.app/Contents/MacOS/Pling`, click **Open**, and switch it on.
 2. **Restart Pling:** `./install.sh`
 3. **Turn off Discord's own sound:** in Discord, open **User Settings → Notifications → Sounds** and switch off **Message**. Keep desktop notifications on, since Pling reacts to them.
 4. **Still hear two chimes?** Open **System Settings → Notifications → Discord** and switch off **Play sound for notification**. Leave banners on.
 
 ## Test it
 
+Check that Pling started:
+
 ```sh
-/Applications/Pling.app/Contents/MacOS/Pling --test
+tail -1 ~/Library/Logs/Pling.log
 ```
 
-This plays the sound once and confirms Pling can see Discord's notifications. Then have someone send you a message while Discord is in the background, and check the log:
+You should see `watching Discord notifications from id ...`. If it says `cannot read the notification database`, Full Disk Access isn't on for Pling.
+
+Then have someone send you a message while Discord is in the background, and check the log again:
 
 ```sh
 tail ~/Library/Logs/Pling.log
@@ -61,6 +66,8 @@ Any MP3, WAV, AIFF or M4A file works:
 ```
 
 Run it again any time to switch sounds. macOS built-in sounds are in `/System/Library/Sounds/`.
+
+Running `./install.sh` rebuilds Pling, and macOS treats the rebuilt app as a new one. Afterwards, go back to **Full Disk Access**, select Pling, click **−** to remove it, and add it again with **+**.
 
 ## Uninstall
 
