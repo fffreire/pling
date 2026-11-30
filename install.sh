@@ -1,14 +1,13 @@
 #!/bin/zsh
 set -euo pipefail
 
-APP="/Applications/Pling.app"
+BIN="$HOME/Library/Application Support/Pling/pling-watcher"
 DIR="${0:A:h}"
 
-mkdir -p "$APP/Contents/MacOS"
-swiftc -O "$DIR/main.swift" -o "$APP/Contents/MacOS/Pling"
-cp "$DIR/Info.plist" "$APP/Contents/Info.plist"
-codesign --force --sign - "$APP"
+mkdir -p "${BIN:h}"
+swiftc -O "$DIR/main.swift" -o "$BIN"
+codesign --force --sign - --identifier app.pling.watcher "$BIN"
 
 "$DIR/set-sound.sh" "${1:-/System/Library/Sounds/Glass.aiff}"
-echo "Installed $APP"
+echo "Installed $BIN"
 echo "Log: ~/Library/Logs/Pling.log"

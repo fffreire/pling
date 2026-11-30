@@ -2,8 +2,8 @@
 set -euo pipefail
 
 SOUND="${1:-/System/Library/Sounds/Glass.aiff}"
-APP="/Applications/Pling.app"
-LABEL="local.pling"
+BIN="$HOME/Library/Application Support/Pling/pling-watcher"
+LABEL="app.pling.watcher"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 if [[ ! -f "$SOUND" ]]; then
@@ -21,7 +21,7 @@ cat > "$PLIST" <<PLIST
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
   <array>
-    <string>$APP/Contents/MacOS/Pling</string>
+    <string>$BIN</string>
     <string>$SOUND</string>
   </array>
   <key>RunAtLoad</key><true/>

@@ -25,9 +25,12 @@ func log(_ message: String) {
   }
 }
 
+var lastDatabaseError = ""
+
 func latestDiscordNotificationID() -> Int64? {
   var db: OpaquePointer?
   guard sqlite3_open_v2(databasePath, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+    lastDatabaseError = "open: \(String(cString: sqlite3_errmsg(db))) (errno \(sqlite3_system_errno(db)))"
     sqlite3_close(db)
     return nil
   }
@@ -39,7 +42,10 @@ func latestDiscordNotificationID() -> Int64? {
     where lower(a.identifier) = ?
     """
   var statement: OpaquePointer?
-  guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return nil }
+  guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+    lastDatabaseError = "query: \(String(cString: sqlite3_errmsg(db))) (errno \(sqlite3_system_errno(db)))"
+    return nil
+  }
   defer { sqlite3_finalize(statement) }
   let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
   sqlite3_bind_text(statement, 1, discordBundleID, -1, transient)
@@ -63,7 +69,7 @@ func play() {
 }
 
 guard let startID = latestDiscordNotificationID() else {
-  log("cannot read the notification database; grant Full Disk Access to Pling.app")
+  log("cannot read the notification database (\(lastDatabaseError)); grant Full Disk Access to pling-watcher")
   exit(2)
 }
 

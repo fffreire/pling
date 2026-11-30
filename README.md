@@ -32,11 +32,13 @@ cd pling
 ./install.sh
 ```
 
-This builds `/Applications/Pling.app` and starts it at login with the Glass sound. Pling has no window and no Dock icon.
+This builds Pling into `~/Library/Application Support/Pling/pling-watcher` and starts it at login with the Glass sound. Pling has no window and no Dock icon.
+
+Pling is a plain program file, not an `.app`, on purpose. macOS records Full Disk Access for a program by its file path, but checks an `.app` by its app ID, and the two don't always match.
 
 Then:
 
-1. **Allow it to read notifications:** open **System Settings → Privacy & Security → Full Disk Access**, click **+**, press **Cmd + Shift + G**, paste `/Applications/Pling.app/Contents/MacOS/Pling`, click **Open**, and switch it on.
+1. **Allow it to read notifications:** open **System Settings → Privacy & Security → Full Disk Access**, click **+**, wait for the file picker, press **Cmd + Shift + G**, paste `~/Library/Application Support/Pling/pling-watcher`, press **Return**, click **Open**, and switch on **pling-watcher**. If the picker doesn't appear, quit System Settings and try again.
 2. **Restart Pling:** `./set-sound.sh` (this restarts it without rebuilding)
 3. **Turn off Discord's own sound:** in Discord, open **User Settings → Notifications → Sounds** and switch off **Message**. Keep desktop notifications on, since Pling reacts to them.
 4. **Still hear two chimes?** Open **System Settings → Notifications → Discord** and switch off **Play sound for notification**. Leave banners on.
@@ -69,7 +71,7 @@ Run it again any time to switch sounds. macOS built-in sounds are in `/System/Li
 
 ## Updating Pling
 
-Only run `./install.sh` again if you change `main.swift`. macOS treats a rebuilt app as a new one, so afterwards go to **Full Disk Access**, select Pling, click **−**, and add it again with **+**.
+Only run `./install.sh` again if you change `main.swift`. macOS treats a rebuilt app as a new one, so afterwards go to **Full Disk Access**, select **pling-watcher**, click **−**, and add it again with **+**.
 
 ## Uninstall
 
@@ -77,7 +79,7 @@ Only run `./install.sh` again if you change `main.swift`. macOS treats a rebuilt
 ./uninstall.sh
 ```
 
-Then remove Pling from the Full Disk Access list.
+Then remove **pling-watcher** from the Full Disk Access list.
 
 ## Limits
 
