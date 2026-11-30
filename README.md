@@ -29,8 +29,11 @@ You need the Xcode Command Line Tools (`xcode-select --install`).
 ```sh
 git clone https://github.com/fffreire/pling.git
 cd pling
+./make-certificate.sh
 ./install.sh
 ```
+
+`make-certificate.sh` creates a signing certificate called "Pling Local Signing" in your login keychain. It never leaves your Mac. With it, macOS recognises rebuilt versions of Pling as the same app, so Full Disk Access survives rebuilds and sound changes. It's optional: without it Pling still works, but you'll have to re-add it to Full Disk Access after every `./install.sh`. To delete it later, open Keychain Access and remove "Pling Local Signing".
 
 This builds `/Applications/Pling.app` and starts it at login with the Glass sound. Pling has no window and no Dock icon.
 
@@ -67,7 +70,7 @@ Any MP3, WAV, AIFF or M4A file works:
 
 Run it again any time to switch sounds. macOS built-in sounds are in `/System/Library/Sounds/`.
 
-Running `./install.sh` rebuilds Pling, and macOS treats the rebuilt app as a new one. Afterwards, go back to **Full Disk Access**, select Pling, click **−** to remove it, and add it again with **+**.
+If you skipped `make-certificate.sh`, each `./install.sh` makes macOS treat Pling as a new app. Afterwards, go back to **Full Disk Access**, select Pling, click **−** to remove it, and add it again with **+**.
 
 ## Uninstall
 

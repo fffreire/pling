@@ -16,7 +16,13 @@ SOUND="${SOUND:A}"
 mkdir -p "$APP/Contents/MacOS"
 swiftc -O "$DIR/main.swift" -o "$APP/Contents/MacOS/Pling"
 cp "$DIR/Info.plist" "$APP/Contents/Info.plist"
-codesign --force --sign - "$APP"
+SIGNING_IDENTITY="Pling Local Signing"
+if security find-certificate -c "$SIGNING_IDENTITY" >/dev/null 2>&1; then
+  codesign --force --sign "$SIGNING_IDENTITY" "$APP"
+else
+  echo "No \"$SIGNING_IDENTITY\" certificate found; signing ad hoc. Full Disk Access must be re-added after every rebuild." >&2
+  codesign --force --sign - "$APP"
+fi
 
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
