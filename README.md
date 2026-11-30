@@ -48,7 +48,7 @@ Check that Pling started:
 tail -1 ~/Library/Logs/Pling.log
 ```
 
-You should see `watching Discord notifications from id ...`. If it says `waiting for Accessibility access`, Accessibility isn't on for pling-watcher.
+You should see `watching Discord notification banners`. If it says `waiting for Accessibility access`, Accessibility isn't on for pling-watcher.
 
 Then have someone send you a message while Discord is in the background, and check the log again:
 
