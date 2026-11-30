@@ -1,6 +1,7 @@
 #!/bin/zsh
-LABEL="app.pling.watcher"
-launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null
-rm -f "$HOME/Library/LaunchAgents/$LABEL.plist"
-rm -rf "$HOME/Library/Application Support/Pling"
-echo "Removed. Log left at ~/Library/Logs/Pling.log"
+for label in app.pling.watcher app.pling.menu; do
+  launchctl bootout "gui/$(id -u)/$label" 2>/dev/null
+  rm -f "$HOME/Library/LaunchAgents/$label.plist"
+done
+rm -rf /Applications/Pling.app "$HOME/Library/Application Support/Pling"
+echo "Removed Pling. Also remove pling-watcher from System Settings > Privacy & Security > Accessibility."

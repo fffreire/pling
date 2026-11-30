@@ -1,28 +1,28 @@
-# Pling
+<p align="center"><img src="assets/logo.svg" width="128" height="128" alt="Pling logo"></p>
 
-Give Discord messages on your Mac a sound of your choice.
+<h1 align="center">Pling</h1>
 
-Pling is a single file of about 150 lines of Swift ([`main.swift`](main.swift)). You can read all of it in two minutes.
+<p align="center">Give Discord messages your own sound, on Mac and Windows.</p>
+
+Pling plays a sound of your choice the moment a Discord notification appears. Pick one of its built-in sounds, download more free ones, or use any MP3, WAV or M4A from your computer. Everything happens on your computer: it's open source and small enough to read in a few minutes.
 
 ## What Pling does and doesn't touch
 
-To notice a Discord notification the instant it appears, Pling needs macOS **Accessibility** permission. That lets it see the notification banners on screen. Here is exactly what Pling does with it:
+- **Looks only at notification popups.** On Mac, Pling watches macOS Notification Center through Accessibility permission. On Windows, it looks at notification popups through Windows UI Automation. It doesn't look at other windows, read your typing, or control anything.
+- **Checks one thing: is this notification from Discord?** When a popup appears, Pling reads its text in memory to see whether it comes from Discord. If it does, it plays your sound. The text is never saved, logged or sent anywhere.
+- **Reads no other files** on your computer, except the sound files in its own folder.
+- **Uses the internet for one thing only:** when you click **Get** on a free sound, it downloads that file from this repository. The part that watches notifications never connects to the internet.
+- **Writes only to its own folder:** your settings, your sounds and a log line each time it plays a sound.
 
-- **Looks only at notification banners.** Pling watches the macOS Notification Center process and nothing else. It doesn't look at other apps' windows, read your typing, or control anything.
-- **Checks one thing: is this banner from Discord?** When a banner appears, Pling reads its text in memory to see if it starts with "Discord". If it does, it plays your sound. The text is never saved, logged or sent anywhere.
-- **No Full Disk Access.** Pling doesn't read any files on your computer, apart from the sound file you choose.
-- **No internet.** Pling makes no network connections: no analytics, no update checks, no servers.
-- **Writes only one file:** a log line each time it plays a sound, in `~/Library/Logs/Pling.log`.
-
-You don't have to take my word for it. `main.swift` is short. Search it for anything that opens a file or a network connection.
+You don't have to take my word for it. Read [`watcher/main.swift`](watcher/main.swift), [`app/PlingApp.swift`](app/PlingApp.swift) and [`windows/Pling.ps1`](windows/Pling.ps1).
 
 ## Don't trust me? Build it yourself
 
-That's the point. There's no download and no prebuilt app. The install script compiles `main.swift` on your own Mac with Apple's Swift compiler, so the app you run is built from code you can see. You're welcome to fork or copy this repo and change anything you like (MIT license).
+That's the point. There's no download and no prebuilt app: the install scripts build Pling on your own computer from the code in this repo. You're welcome to fork or copy it and change anything you like (MIT license).
 
-## Install
+## Mac
 
-You need the Xcode Command Line Tools (`xcode-select --install`).
+Needs macOS 13 or later and the Xcode Command Line Tools (`xcode-select --install`).
 
 ```sh
 git clone https://github.com/fffreire/pling.git
@@ -30,47 +30,24 @@ cd pling
 ./install.sh
 ```
 
-This builds Pling into `~/Library/Application Support/Pling/pling-watcher` and starts it at login with the Glass sound. Pling has no window and no Dock icon.
+This installs two parts and starts both at login:
 
-Pling is a plain program file, not an `.app`, on purpose. macOS records a permission for a program you pick by its file path, but checks an `.app` by its app ID, and the two don't always match.
+- **Pling** (`/Applications/Pling.app`): the menu bar icon where you pick your sound. It needs no permissions.
+- **pling-watcher** (`~/Library/Application Support/Pling/pling-watcher`): the small background program that spots Discord notifications and plays the sound. It has no window.
 
 Then:
 
-1. **Allow it to see notification banners:** Pling asks for this on first start. Click **Open System Settings** and switch on **pling-watcher**. If no prompt appears, open **System Settings → Privacy & Security → Accessibility**, click **+**, wait for the file picker, press **Cmd + Shift + G**, paste `~/Library/Application Support/Pling/pling-watcher`, press **Return**, click **Open**, and switch on **pling-watcher**. If the picker doesn't appear, quit System Settings and try again.
-2. **Turn off Discord's own sound:** in Discord, open **User Settings → Notifications → Sounds** and switch off **Message**. Keep desktop notifications on, since Pling reacts to them.
-3. **Still hear two chimes?** Open **System Settings → Notifications → Discord** and switch off **Play sound for notification**. Leave banners on.
+1. **Allow pling-watcher to see notifications.** It asks on first start: click **Open System Settings** and switch on **pling-watcher**. If no prompt appears, open **System Settings → Privacy & Security → Accessibility**, click **+**, wait for the file picker, press **Cmd + Shift + G**, paste `~/Library/Application Support/Pling/pling-watcher`, press **Return**, click **Open**, and switch it on. If the picker doesn't appear, quit System Settings and try again.
+2. **Turn off Discord's own sound:** in Discord, open **User Settings → Notifications → Sounds** and switch off **Message**. Keep desktop notifications on.
+3. **Still hear two chimes?** Open **System Settings → Notifications → Discord**, switch off **Play sound for notification**, and keep the style on **Banners** or **Alerts**.
 
-## Test it
+Click the Pling icon in the menu bar to choose a sound, add your own, get free sounds, set the volume, or pause Pling.
 
-Check that Pling started:
+### Updating
 
-```sh
-tail -1 ~/Library/Logs/Pling.log
-```
+`./install.sh` rebuilds both parts. macOS treats a rebuilt pling-watcher as a new program, so afterwards remove it from **Accessibility** with **−** and add it again. To update only the menu bar app, run `./install.sh --app-only`; that keeps the permission.
 
-You should see `watching Discord notification banners`. If it says `waiting for Accessibility access`, Accessibility isn't on for pling-watcher.
-
-Then have someone send you a message while Discord is in the background, and check the log again:
-
-```sh
-tail ~/Library/Logs/Pling.log
-```
-
-## Use your own sound
-
-Any MP3, WAV, AIFF or M4A file works:
-
-```sh
-./set-sound.sh ~/Music/my-sound.mp3
-```
-
-Run it again any time to switch sounds. macOS built-in sounds are in `/System/Library/Sounds/`. Changing the sound doesn't rebuild Pling, so the Accessibility permission stays on.
-
-## Updating Pling
-
-Only run `./install.sh` again if you change `main.swift`. macOS treats a rebuilt app as a new one, so afterwards go to **Accessibility**, select **pling-watcher**, click **−**, and add it again with **+**.
-
-## Uninstall
+### Uninstall
 
 ```sh
 ./uninstall.sh
@@ -78,7 +55,44 @@ Only run `./install.sh` again if you change `main.swift`. macOS treats a rebuilt
 
 Then remove **pling-watcher** from the Accessibility list.
 
-## Limits
+## Windows
 
-- Pling only plays a sound when Discord shows a macOS notification banner. Set Discord's notification style to **Banners** or **Alerts** in **System Settings → Notifications → Discord**. If Discord doesn't notify you (a muted channel, or you're looking at that chat), Pling stays quiet too.
-- Pling is not affiliated with Discord.
+> **Not yet tested on a Windows PC.** The Windows version is written and syntax-checked, but nobody has run it on Windows yet. If you try it, please open an issue saying whether it worked.
+
+Needs Windows 10 or 11. Pling for Windows is a single PowerShell script, so there's nothing to compile.
+
+```powershell
+git clone https://github.com/fffreire/pling.git
+cd pling
+powershell -ExecutionPolicy Bypass -File windows\install.ps1
+```
+
+This copies Pling to `%LOCALAPPDATA%\Pling`, starts it, and adds it to your Startup folder. Right-click the Pling icon in the system tray to choose a sound, add your own, get free sounds, set the volume, or pause it. Windows needs no extra permission.
+
+To stop the double chime, turn off **Message** under Discord's **User Settings → Notifications → Sounds**, and turn off **Play a sound when a notification arrives** under **Windows Settings → System → Notifications → Discord**. Keep notification banners on.
+
+To uninstall: `powershell -ExecutionPolicy Bypass -File windows\uninstall.ps1`.
+
+## Sounds
+
+- **Built-in:** Pling, Droplet, Bubble, Marimba, Coin, Soft bell, Knock knock, Spark.
+- **More free sounds** (downloaded on demand): Kalimba, Glass rim, Pop, Bright chord, Blip, Harp run.
+
+All of them are original and generated by [`tools/make-sounds.py`](tools/make-sounds.py), so they're free to use and share. Copyrighted songs aren't included because they can't be redistributed. Add any song you own through **Your sounds**.
+
+## Troubleshooting
+
+The log shows what Pling is doing:
+
+- Mac: `tail ~/Library/Logs/Pling.log`
+- Windows: `%LOCALAPPDATA%\Pling\Pling.log`
+
+You should see `watching Discord notification banners`, then a line each time a sound plays. `waiting for Accessibility access` means the permission isn't on for pling-watcher.
+
+Pling only reacts when Discord actually shows a notification popup. If Discord doesn't notify you (a muted channel, or you're looking at that chat), Pling stays quiet too.
+
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Every pull request needs the maintainer's approval before it's merged.
+
+Pling is not affiliated with Discord.

@@ -4,9 +4,15 @@ import ApplicationServices
 
 let notificationCenterBundleID = "com.apple.notificationcenterui"
 let sourceAppName = "Discord"
-let defaultSound = "/System/Library/Sounds/Glass.aiff"
 let scanInterval: TimeInterval = 0.25
-let logPath = FileManager.default.homeDirectoryForCurrentUser.path + "/Library/Logs/Pling.log"
+let audioExtensions: Set<String> = ["mp3", "wav", "aiff", "aif", "m4a", "caf"]
+
+let home = FileManager.default.homeDirectoryForCurrentUser
+let supportURL = home.appendingPathComponent("Library/Application Support/Pling")
+let soundsURL = supportURL.appendingPathComponent("Sounds")
+let configURL = supportURL.appendingPathComponent("config.json")
+let statusURL = supportURL.appendingPathComponent("status.json")
+let logPath = home.appendingPathComponent("Library/Logs/Pling.log").path
 
 func log(_ message: String) {
   let line = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"
@@ -21,15 +27,67 @@ func log(_ message: String) {
   }
 }
 
-let arguments = Array(CommandLine.arguments.dropFirst())
-let debug = arguments.contains("--debug")
-let soundPath = arguments.first { !$0.hasPrefix("--") } ?? defaultSound
-
-guard let player = try? AVAudioPlayer(contentsOf: URL(fileURLWithPath: soundPath)) else {
-  log("cannot load sound file: \(soundPath)")
-  exit(1)
+struct Config: Codable, Equatable {
+  var enabled = true
+  var sound = "Built-in/Pling.wav"
+  var volume = 0.8
+  var shuffle = false
 }
-player.prepareToPlay()
+
+enum Settings {
+  static var config = Config()
+  static var configModified: Date?
+  static var player: AVAudioPlayer?
+  static var playerSound = ""
+
+  static func reloadIfChanged() {
+    let modified = (try? FileManager.default.attributesOfItem(atPath: configURL.path))?[.modificationDate] as? Date
+    guard modified != configModified else { return }
+    configModified = modified
+    if let data = try? Data(contentsOf: configURL),
+      let decoded = try? JSONDecoder().decode(Config.self, from: data)
+    {
+      config = decoded
+      log("settings loaded: sound \(config.sound), volume \(Int(config.volume * 100))%, \(config.enabled ? "on" : "paused")\(config.shuffle ? ", shuffle" : "")")
+    }
+  }
+
+  static func allSounds() -> [String] {
+    guard let walker = FileManager.default.enumerator(at: soundsURL, includingPropertiesForKeys: nil) else { return [] }
+    return walker.compactMap { item in
+      guard let url = item as? URL, audioExtensions.contains(url.pathExtension.lowercased()) else { return nil }
+      return String(url.path.dropFirst(soundsURL.path.count + 1))
+    }
+  }
+
+  static func preparedPlayer(for sound: String) -> AVAudioPlayer? {
+    if sound == playerSound, let player { return player }
+    let url = soundsURL.appendingPathComponent(sound)
+    guard let loaded = try? AVAudioPlayer(contentsOf: url) else {
+      log("cannot load sound: \(url.path)")
+      return nil
+    }
+    loaded.prepareToPlay()
+    player = loaded
+    playerSound = sound
+    return loaded
+  }
+
+  static func playForNotification() {
+    guard config.enabled else { return }
+    let sound = config.shuffle ? (allSounds().randomElement() ?? config.sound) : config.sound
+    guard let player = preparedPlayer(for: sound) else { return }
+    player.volume = Float(config.volume)
+    player.currentTime = 0
+    player.play()
+    log("Discord banner appeared, played \(sound)")
+  }
+
+  static func writeStatus(accessibility: Bool) {
+    let json = "{\"accessibility\": \(accessibility), \"pid\": \(getpid())}\n"
+    try? json.write(to: statusURL, atomically: true, encoding: .utf8)
+  }
+}
 
 func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
   var value: CFTypeRef?
@@ -49,13 +107,8 @@ func children(_ element: AXUIElement) -> [AXUIElement] {
   }
 }
 
-func isBanner(_ element: AXUIElement) -> Bool {
-  guard let subrole = string(element, kAXSubroleAttribute) else { return false }
-  return subrole.hasPrefix("AXNotificationCenter")
-}
-
 func banners(in element: AXUIElement, depth: Int = 0) -> [AXUIElement] {
-  if isBanner(element) { return [element] }
+  if string(element, kAXSubroleAttribute)?.hasPrefix("AXNotificationCenter") == true { return [element] }
   guard depth < 8 else { return [] }
   return children(element).flatMap { banners(in: $0, depth: depth + 1) }
 }
@@ -69,9 +122,7 @@ func texts(in element: AXUIElement, depth: Int = 0) -> [String] {
 }
 
 func isFromSourceApp(_ banner: AXUIElement) -> Bool {
-  texts(in: banner).contains { text in
-    text == sourceAppName || text.hasPrefix(sourceAppName + ",")
-  }
+  texts(in: banner).contains { $0 == sourceAppName || $0.hasPrefix(sourceAppName + ",") }
 }
 
 enum Watcher {
@@ -80,7 +131,6 @@ enum Watcher {
   static var observer: AXObserver?
   static var seen: [AXUIElement] = []
   static var trusted = false
-  static var onDiscordBanner: () -> Void = {}
 
   static func attach() {
     guard
@@ -103,30 +153,24 @@ enum Watcher {
     }
     CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(newObserver), .defaultMode)
     observer = newObserver
-    log("watching Discord notification banners, sound \(soundPath)")
+    log("watching Discord notification banners")
   }
 
   static func scan() {
     guard let app else { return }
     let current = banners(in: app)
-    for banner in current where !seen.contains(where: { CFEqual($0, banner) }) {
-      let fromSource = isFromSourceApp(banner)
-      if debug {
-        let preview = texts(in: banner).prefix(1).map { String($0.prefix(40)) }
-        log("banner \(fromSource ? "from Discord" : "from another app"): \(preview)")
-      }
-      if fromSource {
-        onDiscordBanner()
-        log("Discord banner appeared, played sound")
-      }
+    for banner in current where !seen.contains(where: { CFEqual($0, banner) }) && isFromSourceApp(banner) {
+      Settings.playForNotification()
     }
     seen = current
   }
 
   static func tick() {
+    Settings.reloadIfChanged()
     if !trusted {
       trusted = AXIsProcessTrusted()
       if !trusted { return }
+      Settings.writeStatus(accessibility: true)
       log("Accessibility access granted")
     }
     attach()
@@ -134,10 +178,10 @@ enum Watcher {
   }
 }
 
-Watcher.onDiscordBanner = {
-  player.currentTime = 0
-  player.play()
-}
+try? FileManager.default.createDirectory(at: soundsURL, withIntermediateDirectories: true)
+Settings.reloadIfChanged()
+Settings.writeStatus(accessibility: false)
+_ = Settings.preparedPlayer(for: Settings.config.sound)
 
 let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
 if !AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary) {

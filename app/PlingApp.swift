@@ -1,0 +1,373 @@
+import AVFoundation
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+let libraryBaseURL = URL(string: "https://raw.githubusercontent.com/fffreire/pling/main/sounds/library/")!
+let librarySounds = ["Kalimba", "Glass rim", "Pop", "Bright chord", "Blip", "Harp run"]
+let audioExtensions: Set<String> = ["mp3", "wav", "aiff", "aif", "m4a", "caf"]
+
+let supportURL = FileManager.default.homeDirectoryForCurrentUser
+  .appendingPathComponent("Library/Application Support/Pling")
+let soundsURL = supportURL.appendingPathComponent("Sounds")
+let configURL = supportURL.appendingPathComponent("config.json")
+let statusURL = supportURL.appendingPathComponent("status.json")
+
+let chime = Color(red: 0.098, green: 0.776, blue: 0.690)
+
+struct Config: Codable, Equatable {
+  var enabled = true
+  var sound = "Built-in/Pling.wav"
+  var volume = 0.8
+  var shuffle = false
+}
+
+struct Status: Codable {
+  var accessibility = false
+  var pid: Int32 = 0
+}
+
+struct Sound: Identifiable, Hashable {
+  let path: String
+  var id: String { path }
+  var name: String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
+}
+
+@MainActor
+final class Model: ObservableObject {
+  @Published var config = Config() { didSet { save() } }
+  @Published var builtIn: [Sound] = []
+  @Published var yours: [Sound] = []
+  @Published var watcherRunning = false
+  @Published var accessibility = false
+  @Published var downloading: Set<String> = []
+  @Published var message = ""
+  private var preview: AVAudioPlayer?
+  private var loading = true
+
+  init() {
+    try? FileManager.default.createDirectory(at: soundsURL, withIntermediateDirectories: true)
+    if let data = try? Data(contentsOf: configURL), let decoded = try? JSONDecoder().decode(Config.self, from: data) {
+      config = decoded
+    }
+    loading = false
+    refresh()
+  }
+
+  func refresh() {
+    builtIn = sounds(in: "Built-in") + sounds(in: "Downloaded")
+    yours = sounds(in: "Yours")
+    if let data = try? Data(contentsOf: statusURL), let status = try? JSONDecoder().decode(Status.self, from: data) {
+      watcherRunning = status.pid > 0 && kill(status.pid, 0) == 0
+      accessibility = watcherRunning && status.accessibility
+    } else {
+      watcherRunning = false
+      accessibility = false
+    }
+  }
+
+  private func sounds(in folder: String) -> [Sound] {
+    let url = soundsURL.appendingPathComponent(folder)
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+    return names
+      .filter { audioExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
+      .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+      .map { Sound(path: "\(folder)/\($0)") }
+  }
+
+  private func save() {
+    guard !loading, let data = try? JSONEncoder().encode(config) else { return }
+    try? data.write(to: configURL, options: .atomic)
+  }
+
+  var statusLine: String {
+    if !watcherRunning { return "Not running. Run install.sh" }
+    if !accessibility { return "Needs Accessibility permission" }
+    if !config.enabled { return "Paused" }
+    return config.shuffle ? "Listening for Discord · shuffling" : "Listening for Discord"
+  }
+
+  func play(_ sound: Sound) {
+    guard let player = try? AVAudioPlayer(contentsOf: soundsURL.appendingPathComponent(sound.path)) else {
+      message = "\(sound.name) can't be played"
+      return
+    }
+    player.volume = Float(config.volume)
+    player.play()
+    preview = player
+  }
+
+  func select(_ sound: Sound) {
+    config.sound = sound.path
+    play(sound)
+  }
+
+  func surprise() {
+    let pool = (builtIn + yours).filter { $0.path != config.sound }
+    if let pick = pool.randomElement() { select(pick) }
+  }
+
+  func test() {
+    let pool = builtIn + yours
+    let sound = config.shuffle ? pool.randomElement() : pool.first { $0.path == config.sound }
+    if let sound { play(sound) }
+  }
+
+  func addFile(_ url: URL) {
+    guard audioExtensions.contains(url.pathExtension.lowercased()) else {
+      message = "Pick an MP3, WAV, AIFF or M4A file"
+      return
+    }
+    let folder = soundsURL.appendingPathComponent("Yours")
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let destination = folder.appendingPathComponent(url.lastPathComponent)
+    try? FileManager.default.removeItem(at: destination)
+    do {
+      try FileManager.default.copyItem(at: url, to: destination)
+    } catch {
+      message = "Couldn't copy \(url.lastPathComponent): \(error.localizedDescription)"
+      return
+    }
+    refresh()
+    select(Sound(path: "Yours/\(url.lastPathComponent)"))
+    message = "\(url.lastPathComponent) is now your sound"
+  }
+
+  func chooseFile() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.mp3, .wav, .aiff, .mpeg4Audio]
+    panel.allowsMultipleSelection = false
+    NSApp.activate(ignoringOtherApps: true)
+    if panel.runModal() == .OK, let url = panel.url { addFile(url) }
+  }
+
+  func isDownloaded(_ name: String) -> Bool {
+    builtIn.contains { $0.name == name }
+  }
+
+  func download(_ name: String) async {
+    downloading.insert(name)
+    defer { downloading.remove(name) }
+    let fileName = "\(name).wav"
+    guard let source = URL(string: fileName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "", relativeTo: libraryBaseURL)
+    else { return }
+    do {
+      let (data, response) = try await URLSession.shared.data(from: source)
+      guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+        message = "Couldn't download \(name). Try again later."
+        return
+      }
+      let folder = soundsURL.appendingPathComponent("Downloaded")
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try data.write(to: folder.appendingPathComponent(fileName), options: .atomic)
+      refresh()
+      message = "\(name) added to Sounds"
+    } catch {
+      message = "Couldn't download \(name): \(error.localizedDescription)"
+    }
+  }
+
+  func downloadRandom() async {
+    let fresh = librarySounds.filter { !isDownloaded($0) }.shuffled().prefix(3)
+    guard !fresh.isEmpty else {
+      message = "You have all the free sounds"
+      return
+    }
+    for name in fresh { await download(name) }
+    message = "Added \(fresh.joined(separator: ", "))"
+  }
+}
+
+func glyphImage() -> NSImage {
+  let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+    let scale: CGFloat = 18 / 24
+    let transform = NSAffineTransform()
+    transform.scale(by: scale)
+    transform.concat()
+    NSColor.black.setStroke()
+    let stem = NSBezierPath()
+    stem.move(to: NSPoint(x: 7, y: 20))
+    stem.line(to: NSPoint(x: 7, y: 9))
+    stem.lineWidth = 2.4
+    stem.lineCapStyle = .round
+    stem.stroke()
+    let bowl = NSBezierPath(ovalIn: NSRect(x: 7, y: 7.8, width: 7.2, height: 7.2))
+    bowl.lineWidth = 2.4
+    bowl.stroke()
+    for (radius, width) in [(6.6, 2.0), (9.6, 1.8)] as [(CGFloat, CGFloat)] {
+      let arc = NSBezierPath()
+      arc.appendArc(withCenter: NSPoint(x: 11.6, y: 11.5), radius: radius, startAngle: -38, endAngle: 38)
+      arc.lineWidth = width
+      arc.lineCapStyle = .round
+      arc.stroke()
+    }
+    return true
+  }
+  image.isTemplate = true
+  return image
+}
+
+struct SoundRow: View {
+  @ObservedObject var model: Model
+  let sound: Sound
+
+  var body: some View {
+    let selected = model.config.sound == sound.path
+    HStack(spacing: 10) {
+      Button { model.play(sound) } label: {
+        Image(systemName: "play.fill").font(.system(size: 9)).frame(width: 24, height: 24)
+          .background(Circle().fill(Color.primary.opacity(0.08)))
+      }
+      .buttonStyle(.plain)
+      .help("Preview \(sound.name)")
+      Text(sound.name).lineLimit(1).truncationMode(.middle)
+      Spacer()
+      Image(systemName: "checkmark").foregroundStyle(chime).opacity(selected ? 1 : 0)
+    }
+    .padding(.horizontal, 8).padding(.vertical, 4)
+    .background(RoundedRectangle(cornerRadius: 7).fill(selected ? chime.opacity(0.14) : .clear))
+    .contentShape(Rectangle())
+    .onTapGesture { model.select(sound) }
+    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+  }
+}
+
+struct SectionHeader<Trailing: View>: View {
+  let title: String
+  @ViewBuilder let trailing: Trailing
+
+  var body: some View {
+    HStack {
+      Text(title.uppercased()).font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
+      Spacer()
+      trailing
+    }
+    .padding(.horizontal, 8)
+  }
+}
+
+struct PlingMenu: View {
+  @ObservedObject var model: Model
+  @State private var dropTargeted = false
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 12) {
+        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32)
+        VStack(alignment: .leading, spacing: 1) {
+          Text("Pling").font(.system(size: 15, weight: .bold))
+          HStack(spacing: 5) {
+            Circle().fill(model.accessibility && model.config.enabled ? chime : Color.secondary).frame(width: 6, height: 6)
+            Text(model.statusLine).font(.caption).foregroundStyle(.secondary)
+          }
+        }
+        Spacer()
+        Toggle("", isOn: $model.config.enabled).toggleStyle(.switch).tint(chime).labelsHidden()
+          .help("Turn Pling on or off")
+      }
+      .padding(14)
+
+      Divider()
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          VStack(spacing: 2) {
+            SectionHeader(title: "Sounds") {
+              Button("Surprise me") { model.surprise() }.buttonStyle(.link).font(.caption)
+            }
+            ForEach(model.builtIn) { SoundRow(model: model, sound: $0) }
+          }
+
+          VStack(spacing: 2) {
+            SectionHeader(title: "Your sounds") { EmptyView() }
+            ForEach(model.yours) { SoundRow(model: model, sound: $0) }
+            Button { model.chooseFile() } label: {
+              Text("Add MP3, WAV or M4A… or drop it here").font(.callout).frame(maxWidth: .infinity).padding(8)
+                .overlay(
+                  RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(dropTargeted ? chime : Color.secondary.opacity(0.4), style: StrokeStyle(lineWidth: 1.2, dash: [4]))
+                )
+            }
+            .buttonStyle(.plain).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.top, 4)
+            .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+              guard let provider = providers.first else { return false }
+              _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url { Task { @MainActor in model.addFile(url) } }
+              }
+              return true
+            }
+          }
+
+          VStack(spacing: 2) {
+            SectionHeader(title: "More free sounds") {
+              Button("Get 3 at random") { Task { await model.downloadRandom() } }.buttonStyle(.link).font(.caption)
+            }
+            ForEach(librarySounds, id: \.self) { name in
+              HStack {
+                Text(name)
+                Spacer()
+                if model.downloading.contains(name) {
+                  ProgressView().controlSize(.small)
+                } else if model.isDownloaded(name) {
+                  Text("Added").font(.caption).foregroundStyle(.secondary)
+                } else {
+                  Button("Get") { Task { await model.download(name) } }.controlSize(.small)
+                }
+              }
+              .padding(.horizontal, 8).padding(.vertical, 3)
+            }
+          }
+        }
+        .padding(.vertical, 10).padding(.horizontal, 6)
+      }
+      .frame(height: 380)
+
+      Divider()
+      VStack(spacing: 8) {
+        HStack {
+          Image(systemName: "speaker.fill").foregroundStyle(.secondary)
+          Slider(value: $model.config.volume, in: 0...1).tint(chime)
+        }
+        Toggle("Play a different sound each time", isOn: $model.config.shuffle).toggleStyle(.switch).tint(chime)
+          .controlSize(.small)
+      }
+      .padding(.horizontal, 14).padding(.vertical, 10)
+
+      if !model.message.isEmpty {
+        Text(model.message).font(.caption).foregroundStyle(.secondary).padding(.horizontal, 14).padding(.bottom, 6)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+
+      Divider()
+      HStack {
+        Circle().fill(model.accessibility ? chime : Color.orange).frame(width: 6, height: 6)
+        Text(model.accessibility ? "Accessibility on" : "Accessibility off").font(.caption).foregroundStyle(.secondary)
+        if !model.accessibility {
+          Button("Open") {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+          }
+          .buttonStyle(.link).font(.caption)
+        }
+        Spacer()
+        Button("Test") { model.test() }.controlSize(.small)
+        Button("Quit") { NSApp.terminate(nil) }.controlSize(.small)
+      }
+      .padding(.horizontal, 14).padding(.vertical, 10)
+    }
+    .frame(width: 340)
+    .onAppear { model.refresh() }
+  }
+}
+
+@main
+struct PlingApp: App {
+  @StateObject private var model = Model()
+
+  var body: some Scene {
+    MenuBarExtra {
+      PlingMenu(model: model)
+    } label: {
+      Image(nsImage: glyphImage())
+    }
+    .menuBarExtraStyle(.window)
+  }
+}

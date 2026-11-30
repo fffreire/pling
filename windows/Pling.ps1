@@ -1,0 +1,233 @@
+#Requires -Version 5.1
+# Pling for Windows: plays your sound when a Discord notification appears.
+# Runs in the system tray. Reads notification popups through Windows UI Automation;
+# needs no special permission and makes no network calls except when you click "Get" on a free sound.
+
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, PresentationCore, UIAutomationClient, UIAutomationTypes
+
+$SourceApp = 'Discord'
+$LibraryBaseUrl = 'https://raw.githubusercontent.com/fffreire/pling/main/sounds/library/'
+$LibrarySounds = @('Kalimba', 'Glass rim', 'Pop', 'Bright chord', 'Blip', 'Harp run')
+$AudioExtensions = @('.mp3', '.wav', '.m4a', '.wma', '.aac')
+
+$Support = Join-Path $env:LOCALAPPDATA 'Pling'
+$Sounds = Join-Path $Support 'Sounds'
+$ConfigPath = Join-Path $Support 'config.json'
+$LogPath = Join-Path $Support 'Pling.log'
+New-Item -ItemType Directory -Force -Path (Join-Path $Sounds 'Built-in'), (Join-Path $Sounds 'Yours'), (Join-Path $Sounds 'Downloaded') | Out-Null
+
+function Write-Log([string]$Message) {
+  Add-Content -Path $LogPath -Value ("{0:s} {1}" -f (Get-Date), $Message)
+}
+
+function Read-Config {
+  $config = [pscustomobject]@{ enabled = $true; sound = 'Built-in/Pling.wav'; volume = 0.8; shuffle = $false }
+  if (Test-Path $ConfigPath) {
+    try {
+      $saved = Get-Content $ConfigPath -Raw | ConvertFrom-Json
+      foreach ($name in 'enabled', 'sound', 'volume', 'shuffle') {
+        if ($null -ne $saved.$name) { $config.$name = $saved.$name }
+      }
+    } catch { Write-Log "could not read settings: $_" }
+  }
+  $config
+}
+
+$Config = Read-Config
+function Save-Config { $Config | ConvertTo-Json | Set-Content -Path $ConfigPath -Encoding UTF8 }
+
+function Get-SoundList([string]$Folder) {
+  Get-ChildItem -Path (Join-Path $Sounds $Folder) -File -ErrorAction SilentlyContinue |
+    Where-Object { $AudioExtensions -contains $_.Extension.ToLower() } |
+    Sort-Object Name |
+    ForEach-Object { "$Folder/$($_.Name)" }
+}
+
+function Get-AllSounds { @(Get-SoundList 'Built-in') + @(Get-SoundList 'Downloaded') + @(Get-SoundList 'Yours') }
+
+$Player = New-Object System.Windows.Media.MediaPlayer
+function Play-Sound([string]$Sound) {
+  $path = Join-Path $Sounds ($Sound -replace '/', '\')
+  if (-not (Test-Path $path)) { Write-Log "missing sound: $path"; return }
+  $Player.Open([Uri]$path)
+  $Player.Volume = [double]$Config.volume
+  $Player.Position = [TimeSpan]::Zero
+  $Player.Play()
+}
+
+function Play-ForNotification {
+  if (-not $Config.enabled) { return }
+  $sound = $Config.sound
+  if ($Config.shuffle) { $sound = Get-AllSounds | Get-Random }
+  Play-Sound $sound
+  Write-Log "Discord notification appeared, played $sound"
+}
+
+# --- Notification detection -------------------------------------------------
+$Root = [System.Windows.Automation.AutomationElement]::RootElement
+$ToastCondition = New-Object System.Windows.Automation.PropertyCondition(
+  [System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Windows.UI.Core.CoreWindow')
+$TextCondition = New-Object System.Windows.Automation.PropertyCondition(
+  [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+$Seen = @{}
+
+function Test-FromSourceApp($Toast) {
+  try {
+    foreach ($text in $Toast.FindAll([System.Windows.Automation.TreeScope]::Descendants, $TextCondition)) {
+      $name = $text.Current.Name
+      if ($name -eq $SourceApp -or $name.StartsWith("$SourceApp,")) { return $true }
+    }
+  } catch {}
+  $false
+}
+
+function Find-Toasts {
+  $found = @{}
+  try {
+    foreach ($window in $Root.FindAll([System.Windows.Automation.TreeScope]::Children, $ToastCondition)) {
+      $name = $window.Current.Name
+      if ($name -match 'notification') {
+        $key = ($window.GetRuntimeId() -join '.')
+        $found[$key] = $window
+      }
+    }
+  } catch {}
+  $found
+}
+
+foreach ($key in (Find-Toasts).Keys) { $Seen[$key] = $true }
+
+$Timer = New-Object System.Windows.Forms.Timer
+$Timer.Interval = 250
+$Timer.Add_Tick({
+  $current = Find-Toasts
+  foreach ($key in $current.Keys) {
+    if (-not $Seen.ContainsKey($key) -and (Test-FromSourceApp $current[$key])) { Play-ForNotification }
+  }
+  $script:Seen = @{}
+  foreach ($key in $current.Keys) { $script:Seen[$key] = $true }
+})
+
+# --- Tray menu --------------------------------------------------------------
+$Tray = New-Object System.Windows.Forms.NotifyIcon
+$IconPath = Join-Path $PSScriptRoot 'Pling.ico'
+$Tray.Icon = if (Test-Path $IconPath) { New-Object System.Drawing.Icon($IconPath) } else { [System.Drawing.SystemIcons]::Information }
+$Tray.Text = 'Pling'
+$Menu = New-Object System.Windows.Forms.ContextMenuStrip
+$Tray.ContextMenuStrip = $Menu
+
+function Show-Message([string]$Text) { $Tray.ShowBalloonTip(2000, 'Pling', $Text, [System.Windows.Forms.ToolTipIcon]::None) }
+
+function New-Item-With([string]$Text, [scriptblock]$OnClick) {
+  $item = New-Object System.Windows.Forms.ToolStripMenuItem($Text)
+  if ($OnClick) { $item.Add_Click($OnClick) }
+  $item
+}
+
+function Select-Sound([string]$Sound) {
+  $Config.sound = $Sound
+  Save-Config
+  Play-Sound $Sound
+}
+
+function Add-SoundRows($Parent, [string[]]$List) {
+  foreach ($sound in $List) {
+    $item = New-Item-With ([IO.Path]::GetFileNameWithoutExtension($sound)) { Select-Sound $this.Tag }
+    $item.Tag = $sound
+    $item.Checked = ($Config.sound -eq $sound)
+    [void]$Parent.Items.Add($item)
+  }
+}
+
+function Get-FreeSound([string]$Name) {
+  $target = Join-Path (Join-Path $Sounds 'Downloaded') "$Name.wav"
+  try {
+    Invoke-WebRequest -UseBasicParsing -Uri ($LibraryBaseUrl + [Uri]::EscapeDataString("$Name.wav")) -OutFile $target
+    $true
+  } catch {
+    Show-Message "Couldn't download $Name. Try again later."
+    $false
+  }
+}
+
+function Build-Menu {
+  $Menu.Items.Clear()
+  $status = if ($Config.enabled) { 'Listening for Discord' } else { 'Paused' }
+  $header = New-Item-With "Pling · $status" $null
+  $header.Enabled = $false
+  [void]$Menu.Items.Add($header)
+
+  $on = New-Item-With 'On' { $Config.enabled = -not $Config.enabled; Save-Config }
+  $on.Checked = [bool]$Config.enabled
+  [void]$Menu.Items.Add($on)
+  [void]$Menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+
+  $soundsMenu = New-Item-With 'Sounds' $null
+  Add-SoundRows $soundsMenu (@(Get-SoundList 'Built-in') + @(Get-SoundList 'Downloaded'))
+  [void]$soundsMenu.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+  [void]$soundsMenu.DropDownItems.Add((New-Item-With 'Surprise me' {
+    $pick = Get-AllSounds | Where-Object { $_ -ne $Config.sound } | Get-Random
+    if ($pick) { Select-Sound $pick }
+  }))
+  [void]$Menu.Items.Add($soundsMenu)
+
+  $yoursMenu = New-Item-With 'Your sounds' $null
+  Add-SoundRows $yoursMenu (Get-SoundList 'Yours')
+  [void]$yoursMenu.DropDownItems.Add((New-Item-With 'Add MP3, WAV or M4A…' {
+    $dialog = New-Object System.Windows.Forms.OpenFileDialog
+    $dialog.Filter = 'Sound files|*.mp3;*.wav;*.m4a;*.wma;*.aac'
+    if ($dialog.ShowDialog() -eq 'OK') {
+      $name = [IO.Path]::GetFileName($dialog.FileName)
+      Copy-Item $dialog.FileName (Join-Path (Join-Path $Sounds 'Yours') $name) -Force
+      Select-Sound "Yours/$name"
+      Show-Message "$name is now your sound"
+    }
+  }))
+  [void]$Menu.Items.Add($yoursMenu)
+
+  $freeMenu = New-Item-With 'More free sounds' $null
+  $have = Get-SoundList 'Downloaded' | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_) }
+  foreach ($name in $LibrarySounds) {
+    $item = New-Item-With $(if ($have -contains $name) { "$name (added)" } else { "Get $name" }) {
+      if (Get-FreeSound $this.Tag) { Show-Message "$($this.Tag) added to Sounds" }
+    }
+    $item.Tag = $name
+    $item.Enabled = -not ($have -contains $name)
+    [void]$freeMenu.DropDownItems.Add($item)
+  }
+  [void]$freeMenu.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+  [void]$freeMenu.DropDownItems.Add((New-Item-With 'Get 3 at random' {
+    $fresh = $LibrarySounds | Where-Object { -not ((Get-SoundList 'Downloaded') -match [regex]::Escape($_)) } | Get-Random -Count 3
+    if (-not $fresh) { Show-Message 'You have all the free sounds'; return }
+    $added = @($fresh | Where-Object { Get-FreeSound $_ })
+    if ($added) { Show-Message "Added $($added -join ', ')" }
+  }))
+  [void]$Menu.Items.Add($freeMenu)
+
+  $volumeMenu = New-Item-With 'Volume' $null
+  foreach ($level in 25, 50, 75, 100) {
+    $item = New-Item-With "$level%" { $Config.volume = $this.Tag / 100; Save-Config }
+    $item.Tag = $level
+    $item.Checked = ([math]::Round($Config.volume * 100) -eq $level)
+    [void]$volumeMenu.DropDownItems.Add($item)
+  }
+  [void]$Menu.Items.Add($volumeMenu)
+
+  $shuffle = New-Item-With 'Play a different sound each time' { $Config.shuffle = -not $Config.shuffle; Save-Config }
+  $shuffle.Checked = [bool]$Config.shuffle
+  [void]$Menu.Items.Add($shuffle)
+
+  [void]$Menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+  [void]$Menu.Items.Add((New-Item-With 'Test' {
+    $sound = if ($Config.shuffle) { Get-AllSounds | Get-Random } else { $Config.sound }
+    Play-Sound $sound
+  }))
+  [void]$Menu.Items.Add((New-Item-With 'Quit' { $Tray.Visible = $false; [System.Windows.Forms.Application]::Exit() }))
+}
+
+$Menu.Add_Opening({ Build-Menu })
+Build-Menu
+$Tray.Visible = $true
+$Timer.Start()
+Write-Log 'watching Discord notifications'
+[System.Windows.Forms.Application]::Run()
