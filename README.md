@@ -2,14 +2,14 @@
 
 <h1 align="center">Pling</h1>
 
-<p align="center">Give Discord messages your own sound, on Mac and Windows.</p>
+<p align="center">Give each app's notifications their own sound, on Mac and Windows.</p>
 
-Pling plays a sound of your choice the moment a Discord notification appears. Pick one of its built-in sounds, download more free ones, or use any MP3, WAV or M4A from your computer. Everything happens on your computer: it's open source and small enough to read in a few minutes.
+Pling plays a sound of your choice the moment a notification appears from an app you picked: Discord, Slack, Teams, WhatsApp, Mail or any other app that shows notifications. Each app can have its own sound. Pick one of its built-in sounds, download more free ones, or use any MP3, WAV or M4A from your computer. Everything happens on your computer: it's open source and small enough to read in a few minutes.
 
 ## What Pling does and doesn't touch
 
 - **Looks only at notification popups.** On Mac, Pling watches macOS Notification Center through Accessibility permission. On Windows, it looks at notification popups through Windows UI Automation. It doesn't look at other windows, read your typing, or control anything.
-- **Checks one thing: is this notification from Discord?** When a popup appears, Pling reads its text in memory to see whether it comes from Discord. If it does, it plays your sound. The text is never saved, logged or sent anywhere.
+- **Checks one thing: is this notification from one of your apps?** When a popup appears, Pling reads its text in memory to see which app sent it. If it's one you picked, it plays that app's sound. The text is never saved, logged or sent anywhere.
 - **Reads no other files** on your computer, except the sound files in its own folder.
 - **Uses the internet for one thing only:** when you click **Get** on a free sound, it downloads that file from this repository. The part that watches notifications never connects to the internet.
 - **Writes only to its own folder:** your settings, your sounds and a log line each time it plays a sound.
@@ -33,13 +33,12 @@ cd pling
 This installs two parts and starts both at login:
 
 - **Pling** (`/Applications/Pling.app`): the menu bar icon where you pick your sound. It needs no permissions.
-- **pling-watcher** (`~/Library/Application Support/Pling/pling-watcher`): the small background program that spots Discord notifications and plays the sound. It has no window.
+- **pling-watcher** (`~/Library/Application Support/Pling/pling-watcher`): the small background program that spots notifications from your apps and plays their sounds. It has no window.
 
 Then:
 
 1. **Allow pling-watcher to see notifications.** It asks on first start: click **Open System Settings** and switch on **pling-watcher**. If no prompt appears, open **System Settings → Privacy & Security → Accessibility**, click **+**, wait for the file picker, press **Cmd + Shift + G**, paste `~/Library/Application Support/Pling/pling-watcher`, press **Return**, click **Open**, and switch it on. If the picker doesn't appear, quit System Settings and try again.
-2. **Turn off Discord's own sound:** in Discord, open **User Settings → Notifications → Sounds** and switch off **Message**. Keep desktop notifications on.
-3. **Still hear two chimes?** Open **System Settings → Notifications → Discord**, switch off **Play sound for notification**, and keep the style on **Banners** or **Alerts**.
+2. **Turn off each app's own sound** so you don't hear two. Open **System Settings → Notifications → <app>**, switch off **Play sound for notification**, and keep the style on **Banners** or **Alerts**. Some apps also have a sound setting of their own (in Discord: **User Settings → Notifications → Sounds → Message**).
 
 Open **Pling** from Applications (or click its icon in the menu bar) to choose a sound, add your own, get free sounds, set the volume, or pause Pling. On MacBooks with a notch, a crowded menu bar can hide the icon, so opening it from Applications always works.
 
@@ -69,7 +68,7 @@ powershell -ExecutionPolicy Bypass -File windows\install.ps1
 
 This copies Pling to `%LOCALAPPDATA%\Pling`, starts it, and adds it to your Startup folder. Right-click the Pling icon in the system tray to choose a sound, add your own, get free sounds, set the volume, or pause it. Windows needs no extra permission.
 
-To stop the double chime, turn off **Message** under Discord's **User Settings → Notifications → Sounds**, and turn off **Play a sound when a notification arrives** under **Windows Settings → System → Notifications → Discord**. Keep notification banners on.
+To stop the double chime, turn off **Play a sound when a notification arrives** under **Windows Settings → System → Notifications → <app>**, plus the app's own sound setting if it has one (in Discord: **User Settings → Notifications → Sounds → Message**). Keep notification banners on.
 
 To uninstall: `powershell -ExecutionPolicy Bypass -File windows\uninstall.ps1`.
 
@@ -87,12 +86,12 @@ The log shows what Pling is doing:
 - Mac: `tail ~/Library/Logs/Pling.log`
 - Windows: `%LOCALAPPDATA%\Pling\Pling.log`
 
-You should see `watching Discord notification banners`, then a line each time a sound plays. `waiting for Accessibility access` means the permission isn't on for pling-watcher.
+You should see `watching notification banners`, then a line naming the app each time a sound plays. `waiting for Accessibility access` means the permission isn't on for pling-watcher.
 
-Pling only reacts when Discord actually shows a notification popup. If Discord doesn't notify you (a muted channel, or you're looking at that chat), Pling stays quiet too.
+Pling only reacts when the app actually shows a notification popup. If the app doesn't notify you (a muted channel, Focus mode, or you're looking at that chat), Pling stays quiet too.
 
 ## Contributing
 
 Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md). Every pull request needs the maintainer's approval before it's merged.
 
-Pling is not affiliated with Discord.
+Pling is not affiliated with Discord or any other app it works with.

@@ -21,13 +21,13 @@ fi
 
 if (( REBUILD_WATCHER )) || [[ ! -x "$WATCHER" ]]; then
   echo "Building the background watcher…"
-  swiftc -O -target "$TARGET" "$DIR/watcher/main.swift" -o "$WATCHER"
+  swiftc -O -target "$TARGET" "$DIR/watcher/main.swift" "$DIR/shared/Config.swift" -o "$WATCHER"
   codesign --force --sign - --identifier app.pling.watcher "$WATCHER"
 fi
 
 echo "Building Pling.app…"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -parse-as-library -target "$TARGET" "$DIR/app/PlingApp.swift" -o "$APP/Contents/MacOS/Pling"
+swiftc -O -parse-as-library -target "$TARGET" "$DIR/app/PlingApp.swift" "$DIR/shared/Config.swift" -o "$APP/Contents/MacOS/Pling"
 cp "$DIR/assets/Pling.icns" "$APP/Contents/Resources/Pling.icns"
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

@@ -1,11 +1,9 @@
 #Requires -Version 5.1
-# Pling for Windows: plays your sound when a Discord notification appears.
 # Runs in the system tray. Reads notification popups through Windows UI Automation;
 # needs no special permission and makes no network calls except when you click "Get" on a free sound.
 
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, PresentationCore, UIAutomationClient, UIAutomationTypes
 
-$SourceApp = 'Discord'
 $LibraryBaseUrl = 'https://raw.githubusercontent.com/fffreire/pling/main/sounds/library/'
 $LibrarySounds = @('Kalimba', 'Glass rim', 'Pop', 'Bright chord', 'Blip', 'Harp run')
 $AudioExtensions = @('.mp3', '.wav', '.m4a', '.wma', '.aac')
@@ -28,13 +26,21 @@ function Read-Config {
       foreach ($name in 'enabled', 'sound', 'volume', 'shuffle') {
         if ($null -ne $saved.$name) { $config.$name = $saved.$name }
       }
+      if ($null -ne $saved.apps) {
+        $apps = @($saved.apps | Where-Object { $_.name -is [string] -and $_.name.Trim() })
+        $config | Add-Member -NotePropertyName apps -NotePropertyValue $apps
+      }
     } catch { Write-Log "could not read settings: $_" }
   }
   $config
 }
 
 $Config = Read-Config
-function Save-Config { $Config | ConvertTo-Json | Set-Content -Path $ConfigPath -Encoding UTF8 }
+function Get-AppSounds {
+  if ($Config.PSObject.Properties['apps']) { return @($Config.apps) }
+  @([pscustomobject]@{ name = 'Discord' })
+}
+function Save-Config { $Config | ConvertTo-Json -Depth 5 | Set-Content -Path $ConfigPath -Encoding UTF8 }
 
 function Get-SoundList([string]$Folder) {
   Get-ChildItem -Path (Join-Path $Sounds $Folder) -File -ErrorAction SilentlyContinue |
@@ -55,12 +61,13 @@ function Play-Sound([string]$Sound) {
   $Player.Play()
 }
 
-function Play-ForNotification {
+function Play-ForNotification($App) {
   if (-not $Config.enabled) { return }
-  $sound = $Config.sound
+  $sound = if ($App.sound) { $App.sound } else { $Config.sound }
   if ($Config.shuffle) { $sound = Get-AllSounds | Get-Random }
+  if (-not $sound) { return }
   Play-Sound $sound
-  Write-Log "Discord notification appeared, played $sound"
+  Write-Log "$($App.name) notification appeared, played $sound"
 }
 
 # --- Notification detection -------------------------------------------------
@@ -71,14 +78,18 @@ $TextCondition = New-Object System.Windows.Automation.PropertyCondition(
   [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
 $Seen = @{}
 
-function Test-FromSourceApp($Toast) {
+function Find-MatchingApp($Toast) {
   try {
-    foreach ($text in $Toast.FindAll([System.Windows.Automation.TreeScope]::Descendants, $TextCondition)) {
-      $name = $text.Current.Name
-      if ($name -eq $SourceApp -or $name.StartsWith("$SourceApp,")) { return $true }
+    $names = @($Toast.FindAll([System.Windows.Automation.TreeScope]::Descendants, $TextCondition) | ForEach-Object { $_.Current.Name })
+    foreach ($app in Get-AppSounds) {
+      foreach ($name in $names) {
+        if ($name -ceq $app.name -or $name.StartsWith("$($app.name),", [StringComparison]::Ordinal)) { return $app }
+      }
     }
-  } catch {}
-  $false
+  } catch {
+    if (-not $script:MatchErrorLogged) { Write-Log "could not read a notification: $_"; $script:MatchErrorLogged = $true }
+  }
+  $null
 }
 
 function Find-Toasts {
@@ -102,7 +113,9 @@ $Timer.Interval = 250
 $Timer.Add_Tick({
   $current = Find-Toasts
   foreach ($key in $current.Keys) {
-    if (-not $Seen.ContainsKey($key) -and (Test-FromSourceApp $current[$key])) { Play-ForNotification }
+    if ($Seen.ContainsKey($key)) { continue }
+    $app = Find-MatchingApp $current[$key]
+    if ($app) { Play-ForNotification $app }
   }
   $script:Seen = @{}
   foreach ($key in $current.Keys) { $script:Seen[$key] = $true }
@@ -152,7 +165,8 @@ function Get-FreeSound([string]$Name) {
 
 function Build-Menu {
   $Menu.Items.Clear()
-  $status = if ($Config.enabled) { 'Listening for Discord' } else { 'Paused' }
+  $names = @(Get-AppSounds | ForEach-Object { $_.name })
+  $status = if (-not $Config.enabled) { 'Paused' } elseif ($names) { 'Listening for ' + ($names -join ', ') } else { 'No apps selected' }
   $header = New-Item-With "Pling · $status" $null
   $header.Enabled = $false
   [void]$Menu.Items.Add($header)
@@ -229,5 +243,5 @@ $Menu.Add_Opening({ Build-Menu })
 Build-Menu
 $Tray.Visible = $true
 $Timer.Start()
-Write-Log 'watching Discord notifications'
+Write-Log 'watching notifications'
 [System.Windows.Forms.Application]::Run()
