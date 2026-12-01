@@ -70,11 +70,12 @@ enum Settings {
     guard config.enabled else { return }
     let chosen = config.sound(for: app)
     let sound = config.shuffle ? (allSounds().randomElement() ?? chosen) : chosen
-    guard let player = preparedPlayer(for: sound) ?? preparedPlayer(for: config.sound) else { return }
+    let played = preparedPlayer(for: sound).map { (sound, $0) } ?? preparedPlayer(for: config.sound).map { (config.sound, $0) }
+    guard let (path, player) = played else { return }
     player.volume = Float(config.volume)
     player.currentTime = 0
     player.play()
-    log("\(app.name) banner appeared, played \(sound)")
+    log("\(app.name) banner appeared, played \(path)")
   }
 
   static func writeStatus(accessibility: Bool) {
