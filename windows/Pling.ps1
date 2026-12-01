@@ -2,7 +2,7 @@
 # Runs in the system tray. Reads notification popups through Windows UI Automation;
 # needs no special permission and makes no network calls except when you click "Get" on a free sound.
 
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing, PresentationCore, UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic, PresentationCore, UIAutomationClient, UIAutomationTypes
 
 $LibraryBaseUrl = 'https://raw.githubusercontent.com/fffreire/pling/main/sounds/library/'
 $LibrarySounds = @('Kalimba', 'Glass rim', 'Pop', 'Bright chord', 'Blip', 'Harp run')
@@ -137,6 +137,48 @@ function New-Item-With([string]$Text, [scriptblock]$OnClick) {
   $item
 }
 
+function Set-Apps($Apps) {
+  $Config | Add-Member -NotePropertyName apps -NotePropertyValue @($Apps | Where-Object { $_ }) -Force
+  Save-Config
+}
+
+function Add-AppsMenu {
+  $appsMenu = New-Item-With 'Apps' $null
+  foreach ($app in Get-AppSounds) {
+    $appItem = New-Item-With $app.name $null
+    $current = if ($app.sound) { $app.sound } else { $Config.sound }
+    foreach ($sound in Get-AllSounds) {
+      $item = New-Item-With ([IO.Path]::GetFileNameWithoutExtension($sound)) {
+        $name, $path = $this.Tag
+        Set-Apps (Get-AppSounds | ForEach-Object {
+          if ($_.name -ceq $name) { [pscustomobject]@{ name = $_.name; sound = $path } } else { $_ }
+        })
+        Play-Sound $path
+      }
+      $item.Tag = @($app.name, $sound)
+      $item.Checked = ($current -eq $sound)
+      [void]$appItem.DropDownItems.Add($item)
+    }
+    [void]$appItem.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+    $remove = New-Item-With "Stop playing a sound for $($app.name)" {
+      Set-Apps (Get-AppSounds | Where-Object { $_.name -cne $this.Tag })
+    }
+    $remove.Tag = $app.name
+    [void]$appItem.DropDownItems.Add($remove)
+    [void]$appsMenu.DropDownItems.Add($appItem)
+  }
+  [void]$appsMenu.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
+  [void]$appsMenu.DropDownItems.Add((New-Item-With 'Add app…' {
+    $name = [Microsoft.VisualBasic.Interaction]::InputBox('App name exactly as it appears on its notifications, for example Slack', 'Add app').Trim()
+    if (-not $name) { return }
+    if (-not (Get-AppSounds | Where-Object { $_.name -ceq $name })) {
+      Set-Apps (@(Get-AppSounds) + [pscustomobject]@{ name = $name })
+    }
+    Show-Message "Pick a sound for $name under Apps"
+  }))
+  [void]$Menu.Items.Add($appsMenu)
+}
+
 function Select-Sound([string]$Sound) {
   $Config.sound = $Sound
   Save-Config
@@ -176,7 +218,9 @@ function Build-Menu {
   [void]$Menu.Items.Add($on)
   [void]$Menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 
-  $soundsMenu = New-Item-With 'Sounds' $null
+  Add-AppsMenu
+
+  $soundsMenu = New-Item-With 'Default sound' $null
   Add-SoundRows $soundsMenu (@(Get-SoundList 'Built-in') + @(Get-SoundList 'Downloaded'))
   [void]$soundsMenu.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
   [void]$soundsMenu.DropDownItems.Add((New-Item-With 'Surprise me' {
