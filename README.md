@@ -66,7 +66,7 @@ cd pling
 powershell -ExecutionPolicy Bypass -File windows\install.ps1
 ```
 
-This copies Pling to `%LOCALAPPDATA%\Pling`, starts it, and adds it to your Startup folder. Right-click the Pling icon in the system tray. Under **Apps**, choose **Add app…** and type the app's name exactly as it appears on its notifications (for example `Slack`), then pick its sound from that app's submenu. **Default sound** is used by apps you haven't given a sound. You can also add your own sounds, get free ones, set the volume, or pause it. Windows needs no extra permission.
+This copies Pling to `%LOCALAPPDATA%\Pling`, starts it, and adds it to your Startup folder. Right-click the Pling icon in the system tray. Under **Apps**, choose **Add app…** and type the app's name as it appears on its notifications (for example `Slack`), then pick its sound from that app's submenu. **Default sound** is used by apps you haven't given a sound. You can also add your own sounds, get free ones, set the volume, or pause it. Windows needs no extra permission.
 
 To stop the double chime, turn off **Play a sound when a notification arrives** under **Windows Settings → System → Notifications → <app>**, plus the app's own sound setting if it has one (in Discord: **User Settings → Notifications → Sounds → Message**). Keep notification banners on.
 

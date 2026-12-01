@@ -76,7 +76,12 @@ final class Model: ObservableObject {
   }
 
   private func save() {
-    guard !loading, !configUnreadable, let data = try? JSONEncoder().encode(config) else { return }
+    guard !loading else { return }
+    if configUnreadable {
+      message = "config.json has an error, so changes won't be saved until it's fixed"
+      return
+    }
+    guard let data = try? JSONEncoder().encode(config) else { return }
     try? data.write(to: configURL, options: .atomic)
   }
 
@@ -105,7 +110,7 @@ final class Model: ObservableObject {
   var currentSound: String { currentApp.map { config.sound(for: $0) } ?? config.sound }
 
   func select(_ sound: Sound) {
-    if let app = currentApp, let index = apps.firstIndex(of: app) {
+    if let index = apps.firstIndex(where: { $0.name == currentApp?.name }) {
       var updated = apps
       updated[index].sound = sound.path
       config.apps = updated
@@ -133,12 +138,13 @@ final class Model: ObservableObject {
     panel.prompt = "Add"
     NSApp.activate(ignoringOtherApps: true)
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    let name = (FileManager.default.displayName(atPath: url.path) as NSString).deletingPathExtension
-    if !apps.contains(where: { $0.name == name }) {
-      config.apps = apps + [AppSound(name: name)]
+    let info = Bundle(url: url)?.localizedInfoDictionary ?? Bundle(url: url)?.infoDictionary
+    let name = (info?["CFBundleDisplayName"] ?? info?["CFBundleName"]) as? String ?? url.deletingPathExtension().lastPathComponent
+    if !apps.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+      config.apps = apps + [AppSound(name: name, sound: currentSound)]
     }
     selectedApp = name
-    message = "Pick a sound for \(name)"
+    if !configUnreadable { message = "Pick a sound for \(name)" }
   }
 
   func removeApp(_ app: AppSound) {
@@ -147,7 +153,9 @@ final class Model: ObservableObject {
   }
 
   func soundName(for app: AppSound) -> String {
-    Sound(path: config.sound(for: app)).name
+    let path = config.sound(for: app)
+    let exists = FileManager.default.fileExists(atPath: soundsURL.appendingPathComponent(path).path)
+    return exists ? Sound(path: path).name : "Missing sound"
   }
 
   func addFile(_ url: URL) {
@@ -167,7 +175,7 @@ final class Model: ObservableObject {
     }
     refresh()
     select(Sound(path: "Yours/\(url.lastPathComponent)"))
-    message = "\(url.lastPathComponent) now plays for \(currentApp?.name ?? "your apps")"
+    if !configUnreadable { message = "\(url.lastPathComponent) now plays for \(currentApp?.name ?? "your apps")" }
   }
 
   func chooseFile() {
@@ -410,7 +418,7 @@ struct PlingMenu: View {
           Image(systemName: "speaker.fill").foregroundStyle(.secondary)
           Slider(value: $model.config.volume, in: 0...1).tint(chime)
         }
-        Toggle("Play a different sound each time", isOn: $model.config.shuffle).toggleStyle(.switch).tint(chime)
+        Toggle("Play a random sound for every app", isOn: $model.config.shuffle).toggleStyle(.switch).tint(chime)
           .controlSize(.small)
       }
       .padding(.horizontal, 14).padding(.vertical, 10)

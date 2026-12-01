@@ -2,6 +2,7 @@
 # Runs in the system tray. Reads notification popups through Windows UI Automation;
 # needs no special permission and makes no network calls except when you click "Get" on a free sound.
 
+Remove-TypeData System.Array -ErrorAction SilentlyContinue
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, Microsoft.VisualBasic, PresentationCore, UIAutomationClient, UIAutomationTypes
 
 $LibraryBaseUrl = 'https://raw.githubusercontent.com/fffreire/pling/main/sounds/library/'
@@ -40,7 +41,14 @@ function Get-AppSounds {
   if ($Config.PSObject.Properties['apps']) { return @($Config.apps) }
   @([pscustomobject]@{ name = 'Discord' })
 }
-function Save-Config { $Config | ConvertTo-Json -Depth 5 | Set-Content -Path $ConfigPath -Encoding UTF8 }
+function Save-Config {
+  try {
+    $Config | ConvertTo-Json -Depth 5 | Set-Content -Path $ConfigPath -Encoding UTF8 -ErrorAction Stop
+  } catch {
+    Write-Log "could not save settings: $_"
+    $Tray.ShowBalloonTip(2000, 'Pling', "Couldn't save settings", [System.Windows.Forms.ToolTipIcon]::Warning)
+  }
+}
 
 function Get-SoundList([string]$Folder) {
   Get-ChildItem -Path (Join-Path $Sounds $Folder) -File -ErrorAction SilentlyContinue |
@@ -64,6 +72,7 @@ function Play-Sound([string]$Sound) {
 function Play-ForNotification($App) {
   if (-not $Config.enabled) { return }
   $sound = if ($App.sound) { $App.sound } else { $Config.sound }
+  if ($sound -and -not (Test-Path (Join-Path $Sounds ($sound -replace '/', '\')))) { $sound = $Config.sound }
   if ($Config.shuffle) { $sound = Get-AllSounds | Get-Random }
   if (-not $sound) { return }
   Play-Sound $sound
@@ -83,7 +92,7 @@ function Find-MatchingApp($Toast) {
     $names = @($Toast.FindAll([System.Windows.Automation.TreeScope]::Descendants, $TextCondition) | ForEach-Object { $_.Current.Name })
     foreach ($app in Get-AppSounds) {
       foreach ($name in $names) {
-        if ($name -ceq $app.name -or $name.StartsWith("$($app.name),", [StringComparison]::Ordinal)) { return $app }
+        if ($name -eq $app.name -or $name.StartsWith("$($app.name),", [StringComparison]::OrdinalIgnoreCase)) { return $app }
       }
     }
   } catch {
@@ -144,14 +153,15 @@ function Set-Apps($Apps) {
 
 function Add-AppsMenu {
   $appsMenu = New-Item-With 'Apps' $null
+  $allSounds = Get-AllSounds
   foreach ($app in Get-AppSounds) {
-    $appItem = New-Item-With $app.name $null
+    $appItem = New-Item-With ($app.name -replace '&', '&&') $null
     $current = if ($app.sound) { $app.sound } else { $Config.sound }
-    foreach ($sound in Get-AllSounds) {
+    foreach ($sound in $allSounds) {
       $item = New-Item-With ([IO.Path]::GetFileNameWithoutExtension($sound)) {
         $name, $path = $this.Tag
         Set-Apps (Get-AppSounds | ForEach-Object {
-          if ($_.name -ceq $name) { [pscustomobject]@{ name = $_.name; sound = $path } } else { $_ }
+          if ($_.name -eq $name) { [pscustomobject]@{ name = $_.name; sound = $path } } else { $_ }
         })
         Play-Sound $path
       }
@@ -161,7 +171,8 @@ function Add-AppsMenu {
     }
     [void]$appItem.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
     $remove = New-Item-With "Stop playing a sound for $($app.name)" {
-      Set-Apps (Get-AppSounds | Where-Object { $_.name -cne $this.Tag })
+      $name = $this.Tag
+      Set-Apps (Get-AppSounds | Where-Object { $_.name -ne $name })
     }
     $remove.Tag = $app.name
     [void]$appItem.DropDownItems.Add($remove)
@@ -169,9 +180,9 @@ function Add-AppsMenu {
   }
   [void]$appsMenu.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
   [void]$appsMenu.DropDownItems.Add((New-Item-With 'Add app…' {
-    $name = [Microsoft.VisualBasic.Interaction]::InputBox('App name exactly as it appears on its notifications, for example Slack', 'Add app').Trim()
+    $name = [Microsoft.VisualBasic.Interaction]::InputBox('App name as it appears on its notifications, for example Slack', 'Add app').Trim()
     if (-not $name) { return }
-    if (-not (Get-AppSounds | Where-Object { $_.name -ceq $name })) {
+    if (-not (Get-AppSounds | Where-Object { $_.name -eq $name })) {
       Set-Apps (@(Get-AppSounds) + [pscustomobject]@{ name = $name })
     }
     Show-Message "Pick a sound for $name under Apps"
@@ -190,7 +201,7 @@ function Add-SoundRows($Parent, [string[]]$List) {
     $item = New-Item-With ([IO.Path]::GetFileNameWithoutExtension($sound)) { Select-Sound $this.Tag }
     $item.Tag = $sound
     $item.Checked = ($Config.sound -eq $sound)
-    [void]$Parent.Items.Add($item)
+    [void]$Parent.DropDownItems.Add($item)
   }
 }
 
@@ -271,7 +282,7 @@ function Build-Menu {
   }
   [void]$Menu.Items.Add($volumeMenu)
 
-  $shuffle = New-Item-With 'Play a different sound each time' { $Config.shuffle = -not $Config.shuffle; Save-Config }
+  $shuffle = New-Item-With 'Play a random sound for every app' { $Config.shuffle = -not $Config.shuffle; Save-Config }
   $shuffle.Checked = [bool]$Config.shuffle
   [void]$Menu.Items.Add($shuffle)
 
