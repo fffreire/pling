@@ -255,7 +255,7 @@ struct PlingMenu: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
-        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32)
+        Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)).resizable().frame(width: 32, height: 32)
         VStack(alignment: .leading, spacing: 1) {
           Text("Pling").font(.system(size: 15, weight: .bold))
           HStack(spacing: 5) {
@@ -276,7 +276,9 @@ struct PlingMenu: View {
             SectionHeader(title: "Sounds") {
               Button("Surprise me") { model.surprise() }.buttonStyle(.link).font(.caption)
             }
-            ForEach(model.builtIn) { SoundRow(model: model, sound: $0) }
+            LazyVGrid(columns: [GridItem(spacing: 2), GridItem(spacing: 2)], spacing: 2) {
+              ForEach(model.builtIn) { SoundRow(model: model, sound: $0) }
+            }
           }
 
           VStack(spacing: 2) {
