@@ -14,7 +14,11 @@ struct Config: Codable, Equatable {
   var apps: [AppSound]?
 
   var appSounds: [AppSound] {
-    (apps ?? [AppSound(name: "Discord")]).filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
+    var seen = Set<String>()
+    return (apps ?? [AppSound(name: "Discord")]).filter { app in
+      let key = app.name.trimmingCharacters(in: .whitespaces).lowercased()
+      return !key.isEmpty && seen.insert(key).inserted
+    }
   }
 
   func sound(for app: AppSound) -> String { app.sound ?? sound }

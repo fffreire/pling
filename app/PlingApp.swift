@@ -35,6 +35,7 @@ final class Model: ObservableObject {
   @Published var accessibility = false
   @Published var downloading: Set<String> = []
   @Published var message = ""
+  @Published var selectedApp = ""
   private var preview: AVAudioPlayer?
   private var loading = true
   private var configUnreadable = false
@@ -75,7 +76,12 @@ final class Model: ObservableObject {
   }
 
   private func save() {
-    guard !loading, !configUnreadable, let data = try? JSONEncoder().encode(config) else { return }
+    guard !loading else { return }
+    if configUnreadable {
+      message = "config.json has an error, so changes won't be saved until it's fixed"
+      return
+    }
+    guard let data = try? JSONEncoder().encode(config) else { return }
     try? data.write(to: configURL, options: .atomic)
   }
 
@@ -99,20 +105,57 @@ final class Model: ObservableObject {
     preview = player
   }
 
+  var apps: [AppSound] { config.appSounds }
+  var currentApp: AppSound? { apps.first { $0.name == selectedApp } ?? apps.first }
+  var currentSound: String { currentApp.map { config.sound(for: $0) } ?? config.sound }
+
   func select(_ sound: Sound) {
-    config.sound = sound.path
+    if let index = apps.firstIndex(where: { $0.name == currentApp?.name }) {
+      var updated = apps
+      updated[index].sound = sound.path
+      config.apps = updated
+    } else {
+      config.sound = sound.path
+    }
     play(sound)
   }
 
   func surprise() {
-    let pool = (builtIn + yours).filter { $0.path != config.sound }
+    let pool = (builtIn + yours).filter { $0.path != currentSound }
     if let pick = pool.randomElement() { select(pick) }
   }
 
   func test() {
     let pool = builtIn + yours
-    let sound = config.shuffle ? pool.randomElement() : pool.first { $0.path == config.sound }
+    let sound = config.shuffle ? pool.randomElement() : pool.first { $0.path == currentSound }
     if let sound { play(sound) }
+  }
+
+  func addApp() {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.application]
+    panel.directoryURL = URL(fileURLWithPath: "/Applications")
+    panel.prompt = "Add"
+    NSApp.activate(ignoringOtherApps: true)
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    let info = Bundle(url: url)?.localizedInfoDictionary ?? Bundle(url: url)?.infoDictionary
+    let name = (info?["CFBundleDisplayName"] ?? info?["CFBundleName"]) as? String ?? url.deletingPathExtension().lastPathComponent
+    if !apps.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+      config.apps = apps + [AppSound(name: name, sound: currentSound)]
+    }
+    selectedApp = name
+    if !configUnreadable { message = "Pick a sound for \(name)" }
+  }
+
+  func removeApp(_ app: AppSound) {
+    config.apps = apps.filter { $0.name != app.name }
+    if selectedApp == app.name { selectedApp = "" }
+  }
+
+  func soundName(for app: AppSound) -> String {
+    let path = config.sound(for: app)
+    let exists = FileManager.default.fileExists(atPath: soundsURL.appendingPathComponent(path).path)
+    return exists ? Sound(path: path).name : "Missing sound"
   }
 
   func addFile(_ url: URL) {
@@ -132,7 +175,7 @@ final class Model: ObservableObject {
     }
     refresh()
     select(Sound(path: "Yours/\(url.lastPathComponent)"))
-    message = "\(url.lastPathComponent) is now your sound"
+    if !configUnreadable { message = "\(url.lastPathComponent) now plays for \(currentApp?.name ?? "your apps")" }
   }
 
   func chooseFile() {
@@ -214,7 +257,7 @@ struct SoundRow: View {
   let sound: Sound
 
   var body: some View {
-    let selected = model.config.sound == sound.path
+    let selected = model.currentSound == sound.path
     HStack(spacing: 10) {
       Button { model.play(sound) } label: {
         Image(systemName: "play.fill").font(.system(size: 9)).frame(width: 24, height: 24)
@@ -230,6 +273,39 @@ struct SoundRow: View {
     .background(RoundedRectangle(cornerRadius: 7).fill(selected ? chime.opacity(0.14) : .clear))
     .contentShape(Rectangle())
     .onTapGesture { model.select(sound) }
+    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+  }
+}
+
+func appIcon(_ name: String) -> NSImage {
+  let folders = ["/Applications", "/System/Applications", "/Applications/Utilities", "\(NSHomeDirectory())/Applications"]
+  for folder in folders where FileManager.default.fileExists(atPath: "\(folder)/\(name).app") {
+    return NSWorkspace.shared.icon(forFile: "\(folder)/\(name).app")
+  }
+  return NSWorkspace.shared.icon(for: .application)
+}
+
+struct AppRow: View {
+  @ObservedObject var model: Model
+  let app: AppSound
+
+  var body: some View {
+    let selected = model.currentApp == app
+    HStack(spacing: 10) {
+      Image(nsImage: appIcon(app.name)).resizable().frame(width: 22, height: 22)
+      Text(app.name).lineLimit(1)
+      Spacer()
+      Text(model.soundName(for: app)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+      Button { model.removeApp(app) } label: {
+        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+      }
+      .buttonStyle(.plain)
+      .help("Stop playing a sound for \(app.name)")
+    }
+    .padding(.horizontal, 8).padding(.vertical, 4)
+    .background(RoundedRectangle(cornerRadius: 7).fill(selected ? chime.opacity(0.14) : .clear))
+    .contentShape(Rectangle())
+    .onTapGesture { model.selectedApp = app.name }
     .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
   }
 }
@@ -273,7 +349,18 @@ struct PlingMenu: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 12) {
           VStack(spacing: 2) {
-            SectionHeader(title: "Sounds") {
+            SectionHeader(title: "Apps") {
+              Button("Add app…") { model.addApp() }.buttonStyle(.link).font(.caption)
+            }
+            if model.apps.isEmpty {
+              Text("Add an app to play a sound for its notifications").font(.callout).foregroundStyle(.secondary)
+                .padding(.horizontal, 8).padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            ForEach(model.apps, id: \.name) { AppRow(model: model, app: $0) }
+          }
+
+          VStack(spacing: 2) {
+            SectionHeader(title: model.currentApp.map { "Sound for \($0.name)" } ?? "Sounds") {
               Button("Surprise me") { model.surprise() }.buttonStyle(.link).font(.caption)
             }
             LazyVGrid(columns: [GridItem(spacing: 2), GridItem(spacing: 2)], spacing: 2) {
@@ -331,7 +418,7 @@ struct PlingMenu: View {
           Image(systemName: "speaker.fill").foregroundStyle(.secondary)
           Slider(value: $model.config.volume, in: 0...1).tint(chime)
         }
-        Toggle("Play a different sound each time", isOn: $model.config.shuffle).toggleStyle(.switch).tint(chime)
+        Toggle("Play a random sound for every app", isOn: $model.config.shuffle).toggleStyle(.switch).tint(chime)
           .controlSize(.small)
       }
       .padding(.horizontal, 14).padding(.vertical, 10)
