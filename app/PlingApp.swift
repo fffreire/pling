@@ -20,6 +20,12 @@ struct Config: Codable, Equatable {
   var sound = "Built-in/Pling.wav"
   var volume = 0.8
   var shuffle = false
+  var apps: [AppSound]?
+}
+
+struct AppSound: Codable, Equatable, Hashable {
+  var name: String
+  var sound: String
 }
 
 struct Status: Codable {

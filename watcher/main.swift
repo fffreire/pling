@@ -3,7 +3,6 @@ import AppKit
 import ApplicationServices
 
 let notificationCenterBundleID = "com.apple.notificationcenterui"
-let sourceAppName = "Discord"
 let scanInterval: TimeInterval = 0.25
 let audioExtensions: Set<String> = ["mp3", "wav", "aiff", "aif", "m4a", "caf"]
 
@@ -27,11 +26,19 @@ func log(_ message: String) {
   }
 }
 
+struct AppSound: Codable, Equatable {
+  var name: String
+  var sound: String
+}
+
 struct Config: Codable, Equatable {
   var enabled = true
   var sound = "Built-in/Pling.wav"
   var volume = 0.8
   var shuffle = false
+  var apps: [AppSound]?
+
+  var appSounds: [AppSound] { apps ?? [AppSound(name: "Discord", sound: sound)] }
 }
 
 enum Settings {
@@ -48,7 +55,8 @@ enum Settings {
       let decoded = try? JSONDecoder().decode(Config.self, from: data)
     {
       config = decoded
-      log("settings loaded: sound \(config.sound), volume \(Int(config.volume * 100))%, \(config.enabled ? "on" : "paused")\(config.shuffle ? ", shuffle" : "")")
+      let apps = config.appSounds.map { "\($0.name): \($0.sound)" }.joined(separator: ", ")
+      log("settings loaded: \(apps), volume \(Int(config.volume * 100))%, \(config.enabled ? "on" : "paused")\(config.shuffle ? ", shuffle" : "")")
     }
   }
 
@@ -73,14 +81,14 @@ enum Settings {
     return loaded
   }
 
-  static func playForNotification() {
+  static func play(for app: AppSound) {
     guard config.enabled else { return }
-    let sound = config.shuffle ? (allSounds().randomElement() ?? config.sound) : config.sound
+    let sound = config.shuffle ? (allSounds().randomElement() ?? app.sound) : app.sound
     guard let player = preparedPlayer(for: sound) else { return }
     player.volume = Float(config.volume)
     player.currentTime = 0
     player.play()
-    log("Discord banner appeared, played \(sound)")
+    log("\(app.name) banner appeared, played \(sound)")
   }
 
   static func writeStatus(accessibility: Bool) {
@@ -121,8 +129,11 @@ func texts(in element: AXUIElement, depth: Int = 0) -> [String] {
   return own + children(element).flatMap { texts(in: $0, depth: depth + 1) }
 }
 
-func isFromSourceApp(_ banner: AXUIElement) -> Bool {
-  texts(in: banner).contains { $0 == sourceAppName || $0.hasPrefix(sourceAppName + ",") }
+func matchingApp(_ banner: AXUIElement) -> AppSound? {
+  let bannerTexts = texts(in: banner)
+  return Settings.config.appSounds.first { app in
+    bannerTexts.contains { $0 == app.name || $0.hasPrefix(app.name + ",") }
+  }
 }
 
 enum Watcher {
@@ -153,14 +164,14 @@ enum Watcher {
     }
     CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(newObserver), .defaultMode)
     observer = newObserver
-    log("watching Discord notification banners")
+    log("watching notification banners")
   }
 
   static func scan() {
     guard let app else { return }
     let current = banners(in: app)
-    for banner in current where !seen.contains(where: { CFEqual($0, banner) }) && isFromSourceApp(banner) {
-      Settings.playForNotification()
+    for banner in current where !seen.contains(where: { CFEqual($0, banner) }) {
+      if let app = matchingApp(banner) { Settings.play(for: app) }
     }
     seen = current
   }
@@ -181,7 +192,7 @@ enum Watcher {
 try? FileManager.default.createDirectory(at: soundsURL, withIntermediateDirectories: true)
 Settings.reloadIfChanged()
 Settings.writeStatus(accessibility: false)
-_ = Settings.preparedPlayer(for: Settings.config.sound)
+_ = Settings.config.appSounds.first.map { Settings.preparedPlayer(for: $0.sound) }
 
 let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
 if !AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary) {
