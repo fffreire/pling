@@ -274,7 +274,9 @@ struct PlingMenu: View {
             SectionHeader(title: "Sounds") {
               Button("Surprise me") { model.surprise() }.buttonStyle(.link).font(.caption)
             }
-            ForEach(model.builtIn) { SoundRow(model: model, sound: $0) }
+            LazyVGrid(columns: [GridItem(spacing: 2), GridItem(spacing: 2)], spacing: 2) {
+              ForEach(model.builtIn) { SoundRow(model: model, sound: $0) }
+            }
           }
 
           VStack(spacing: 2) {

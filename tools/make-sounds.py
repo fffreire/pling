@@ -46,9 +46,9 @@ def tone(freq, seconds, kind="sine", gain=0.3, bend=None):
     return samples
 
 
-def noise(seconds, gain, freq):
+def noise(seconds, gain, freq, seed=7):
     count = int(RATE * seconds)
-    rng = random.Random(7)
+    rng = random.Random(seed)
     samples = []
     low = 0.0
     previous = 0.0
@@ -67,10 +67,14 @@ def render(parts):
     for start, samples in parts:
         mix(buffer, start + 0.01, samples)
     buffer.extend(silence(0.05))
-    peak = max(abs(s) for s in buffer) or 1
+    peak = max(abs(s) for s in buffer)
+    if peak == 0:
+        raise ValueError("sound renders silent")
     scale = 0.85 / peak
     return [s * scale for s in buffer]
 
+
+RISE = [523, 659, 784]
 
 SOUNDS = {
     "builtin": {
@@ -84,20 +88,20 @@ SOUNDS = {
         "Spark": [(i * 0.045, tone(f, 0.22, gain=0.16)) for i, f in enumerate([1568, 2093, 2637, 3136])],
         "Chirp": [(0, tone(1800, 0.08, gain=0.3, bend=2600)), (0.09, tone(2000, 0.1, gain=0.25, bend=3000))],
         "Ding dong": [(0, tone(988, 0.6, gain=0.3)), (0.28, tone(784, 0.8, gain=0.3))],
-        "Woodblock": [(0, noise(0.05, 0.7, 1800)), (0, tone(1100, 0.07, "triangle", 0.4))],
-        "Rise": [(i * 0.07, tone(f, 0.25, "triangle", 0.2)) for i, f in enumerate([523, 659, 784])],
-        "Fall": [(i * 0.07, tone(f, 0.25, "triangle", 0.2)) for i, f in enumerate([784, 659, 523])],
-        "Ping": [(0, tone(2349, 0.45, gain=0.3)), (0, tone(4698, 0.12, gain=0.05))],
+        "Woodblock": [(0, noise(0.05, 0.7, 1800, seed=11)), (0, tone(1100, 0.07, "triangle", 0.4))],
+        "Rise": [(i * 0.07, tone(f, 0.25, "triangle", 0.2)) for i, f in enumerate(RISE)],
+        "Fall": [(i * 0.07, tone(f, 0.25, "triangle", 0.2)) for i, f in enumerate(reversed(RISE))],
+        "Glint": [(0, tone(2349, 0.45, gain=0.3)), (0, tone(4698, 0.12, gain=0.05))],
         "Tap tap": [(d, tone(1400, 0.05, "triangle", 0.35)) for d in (0, 0.1)],
         "Laser": [(0, tone(2400, 0.2, "square", 0.08, bend=600))],
-        "Doorbell": [(0, tone(659, 0.5, gain=0.3)), (0.22, tone(523, 0.7, gain=0.3))],
+        "Doorbell": [(0, tone(659, 0.45, "triangle", 0.3)), (0.2, tone(523, 0.45, "triangle", 0.3)), (0.4, tone(784, 0.7, "triangle", 0.3))],
         "Arcade": [(i * 0.05, tone(f, 0.07, "square", 0.09)) for i, f in enumerate([523, 784, 1047, 1568])],
         "Twinkle": [(i * 0.06, tone(f, 0.3, gain=0.12)) for i, f in enumerate([2637, 3136, 2349, 3520])],
         "Low hum": [(0, tone(220, 0.5, gain=0.4)), (0, tone(330, 0.5, gain=0.2))],
         "Zip": [(0, tone(400, 0.12, "triangle", 0.3, bend=2400))],
-        "Click": [(0, noise(0.02, 0.9, 3500))],
-        "Duet": [(0, tone(880, 0.4, gain=0.22)), (0, tone(1109, 0.4, gain=0.18)), (0.15, tone(1319, 0.5, gain=0.2))],
-        "Triad": [(i * 0.11, tone(f, 0.16, gain=0.28)) for i, f in enumerate([1175, 1568, 2093])],
+        "Click": [(0, noise(0.04, 0.5, 3500, seed=23)), (0, tone(2500, 0.08, "triangle", 0.5))],
+        "Duet": [(0, tone(880, 0.45, gain=0.22)), (0.15, tone(1319, 0.5, gain=0.2))],
+        "Triad": [(i * 0.11, tone(f, 0.16, gain=0.28)) for i, f in enumerate([1047, 1319, 1568])],
     },
     "library": {
         "Kalimba": [(0, tone(880, 0.6, gain=0.3)), (0, tone(2640, 0.12, gain=0.08)), (0.15, tone(1320, 0.6, gain=0.22))],
