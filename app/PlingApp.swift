@@ -253,7 +253,7 @@ struct PlingMenu: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 12) {
-        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32)
+        Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)).resizable().frame(width: 32, height: 32)
         VStack(alignment: .leading, spacing: 1) {
           Text("Pling").font(.system(size: 15, weight: .bold))
           HStack(spacing: 5) {
