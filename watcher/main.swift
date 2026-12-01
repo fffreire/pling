@@ -26,38 +26,24 @@ func log(_ message: String) {
   }
 }
 
-struct AppSound: Codable, Equatable {
-  var name: String
-  var sound: String
-}
-
-struct Config: Codable, Equatable {
-  var enabled = true
-  var sound = "Built-in/Pling.wav"
-  var volume = 0.8
-  var shuffle = false
-  var apps: [AppSound]?
-
-  var appSounds: [AppSound] { apps ?? [AppSound(name: "Discord", sound: sound)] }
-}
-
 enum Settings {
   static var config = Config()
   static var configModified: Date?
-  static var player: AVAudioPlayer?
-  static var playerSound = ""
+  static var players: [String: AVAudioPlayer] = [:]
 
   static func reloadIfChanged() {
     let modified = (try? FileManager.default.attributesOfItem(atPath: configURL.path))?[.modificationDate] as? Date
     guard modified != configModified else { return }
     configModified = modified
-    if let data = try? Data(contentsOf: configURL),
-      let decoded = try? JSONDecoder().decode(Config.self, from: data)
-    {
-      config = decoded
-      let apps = config.appSounds.map { "\($0.name): \($0.sound)" }.joined(separator: ", ")
-      log("settings loaded: \(apps), volume \(Int(config.volume * 100))%, \(config.enabled ? "on" : "paused")\(config.shuffle ? ", shuffle" : "")")
+    guard let data = try? Data(contentsOf: configURL) else { return }
+    do {
+      config = try JSONDecoder().decode(Config.self, from: data)
+    } catch {
+      log("cannot read config.json, keeping previous settings: \(error)")
+      return
     }
+    let apps = config.appSounds.map { "\($0.name): \(config.sound(for: $0))" }.joined(separator: ", ")
+    log("settings loaded: \(apps.isEmpty ? "no apps" : apps), volume \(Int(config.volume * 100))%, \(config.enabled ? "on" : "paused")\(config.shuffle ? ", shuffle" : "")")
   }
 
   static func allSounds() -> [String] {
@@ -69,21 +55,21 @@ enum Settings {
   }
 
   static func preparedPlayer(for sound: String) -> AVAudioPlayer? {
-    if sound == playerSound, let player { return player }
+    if let cached = players[sound] { return cached }
     let url = soundsURL.appendingPathComponent(sound)
     guard let loaded = try? AVAudioPlayer(contentsOf: url) else {
       log("cannot load sound: \(url.path)")
       return nil
     }
     loaded.prepareToPlay()
-    player = loaded
-    playerSound = sound
+    players[sound] = loaded
     return loaded
   }
 
   static func play(for app: AppSound) {
     guard config.enabled else { return }
-    let sound = config.shuffle ? (allSounds().randomElement() ?? app.sound) : app.sound
+    let chosen = config.sound(for: app)
+    let sound = config.shuffle ? (allSounds().randomElement() ?? chosen) : chosen
     guard let player = preparedPlayer(for: sound) else { return }
     player.volume = Float(config.volume)
     player.currentTime = 0
@@ -129,9 +115,9 @@ func texts(in element: AXUIElement, depth: Int = 0) -> [String] {
   return own + children(element).flatMap { texts(in: $0, depth: depth + 1) }
 }
 
-func matchingApp(_ banner: AXUIElement) -> AppSound? {
+func matchingApp(_ banner: AXUIElement, in apps: [AppSound]) -> AppSound? {
   let bannerTexts = texts(in: banner)
-  return Settings.config.appSounds.first { app in
+  return apps.first { app in
     bannerTexts.contains { $0 == app.name || $0.hasPrefix(app.name + ",") }
   }
 }
@@ -170,8 +156,9 @@ enum Watcher {
   static func scan() {
     guard let app else { return }
     let current = banners(in: app)
+    let apps = Settings.config.appSounds
     for banner in current where !seen.contains(where: { CFEqual($0, banner) }) {
-      if let app = matchingApp(banner) { Settings.play(for: app) }
+      if let match = matchingApp(banner, in: apps) { Settings.play(for: match) }
     }
     seen = current
   }
@@ -192,7 +179,7 @@ enum Watcher {
 try? FileManager.default.createDirectory(at: soundsURL, withIntermediateDirectories: true)
 Settings.reloadIfChanged()
 Settings.writeStatus(accessibility: false)
-_ = Settings.config.appSounds.first.map { Settings.preparedPlayer(for: $0.sound) }
+Settings.config.appSounds.forEach { _ = Settings.preparedPlayer(for: Settings.config.sound(for: $0)) }
 
 let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
 if !AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary) {

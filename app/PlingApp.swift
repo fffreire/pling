@@ -15,19 +15,6 @@ let statusURL = supportURL.appendingPathComponent("status.json")
 
 let chime = Color(red: 0.098, green: 0.776, blue: 0.690)
 
-struct Config: Codable, Equatable {
-  var enabled = true
-  var sound = "Built-in/Pling.wav"
-  var volume = 0.8
-  var shuffle = false
-  var apps: [AppSound]?
-}
-
-struct AppSound: Codable, Equatable, Hashable {
-  var name: String
-  var sound: String
-}
-
 struct Status: Codable {
   var accessibility = false
   var pid: Int32 = 0
@@ -50,11 +37,17 @@ final class Model: ObservableObject {
   @Published var message = ""
   private var preview: AVAudioPlayer?
   private var loading = true
+  private var configUnreadable = false
 
   init() {
     try? FileManager.default.createDirectory(at: soundsURL, withIntermediateDirectories: true)
-    if let data = try? Data(contentsOf: configURL), let decoded = try? JSONDecoder().decode(Config.self, from: data) {
-      config = decoded
+    if let data = try? Data(contentsOf: configURL) {
+      do {
+        config = try JSONDecoder().decode(Config.self, from: data)
+      } catch {
+        configUnreadable = true
+        message = "config.json has an error, so changes won't be saved until it's fixed"
+      }
     }
     loading = false
     refresh()
@@ -82,7 +75,7 @@ final class Model: ObservableObject {
   }
 
   private func save() {
-    guard !loading, let data = try? JSONEncoder().encode(config) else { return }
+    guard !loading, !configUnreadable, let data = try? JSONEncoder().encode(config) else { return }
     try? data.write(to: configURL, options: .atomic)
   }
 
@@ -90,7 +83,10 @@ final class Model: ObservableObject {
     if !watcherRunning { return "Not running. Run install.sh" }
     if !accessibility { return "Needs Accessibility permission" }
     if !config.enabled { return "Paused" }
-    return config.shuffle ? "Listening for Discord · shuffling" : "Listening for Discord"
+    let names = config.appSounds.map(\.name)
+    if names.isEmpty { return "No apps selected" }
+    let listening = "Listening for \(names.joined(separator: ", "))"
+    return config.shuffle ? "\(listening) · shuffling" : listening
   }
 
   func play(_ sound: Sound) {

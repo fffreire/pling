@@ -1,5 +1,4 @@
 #Requires -Version 5.1
-# Pling for Windows: plays your sound when a notification from one of your chosen apps appears.
 # Runs in the system tray. Reads notification popups through Windows UI Automation;
 # needs no special permission and makes no network calls except when you click "Get" on a free sound.
 
@@ -20,12 +19,16 @@ function Write-Log([string]$Message) {
 }
 
 function Read-Config {
-  $config = [pscustomobject]@{ enabled = $true; sound = 'Built-in/Pling.wav'; volume = 0.8; shuffle = $false; apps = $null }
+  $config = [pscustomobject]@{ enabled = $true; sound = 'Built-in/Pling.wav'; volume = 0.8; shuffle = $false }
   if (Test-Path $ConfigPath) {
     try {
       $saved = Get-Content $ConfigPath -Raw | ConvertFrom-Json
-      foreach ($name in 'enabled', 'sound', 'volume', 'shuffle', 'apps') {
+      foreach ($name in 'enabled', 'sound', 'volume', 'shuffle') {
         if ($null -ne $saved.$name) { $config.$name = $saved.$name }
+      }
+      if ($null -ne $saved.apps) {
+        $apps = @($saved.apps | Where-Object { $_.name -is [string] -and $_.name.Trim() })
+        $config | Add-Member -NotePropertyName apps -NotePropertyValue $apps
       }
     } catch { Write-Log "could not read settings: $_" }
   }
@@ -34,10 +37,10 @@ function Read-Config {
 
 $Config = Read-Config
 function Get-AppSounds {
-  if ($null -ne $Config.apps) { return @($Config.apps) }
-  @([pscustomobject]@{ name = 'Discord'; sound = $Config.sound })
+  if ($Config.PSObject.Properties['apps']) { return @($Config.apps) }
+  @([pscustomobject]@{ name = 'Discord' })
 }
-function Save-Config { $Config | ConvertTo-Json | Set-Content -Path $ConfigPath -Encoding UTF8 }
+function Save-Config { $Config | ConvertTo-Json -Depth 5 | Set-Content -Path $ConfigPath -Encoding UTF8 }
 
 function Get-SoundList([string]$Folder) {
   Get-ChildItem -Path (Join-Path $Sounds $Folder) -File -ErrorAction SilentlyContinue |
@@ -60,8 +63,9 @@ function Play-Sound([string]$Sound) {
 
 function Play-ForNotification($App) {
   if (-not $Config.enabled) { return }
-  $sound = $App.sound
+  $sound = if ($App.sound) { $App.sound } else { $Config.sound }
   if ($Config.shuffle) { $sound = Get-AllSounds | Get-Random }
+  if (-not $sound) { return }
   Play-Sound $sound
   Write-Log "$($App.name) notification appeared, played $sound"
 }
@@ -79,10 +83,12 @@ function Find-MatchingApp($Toast) {
     $names = @($Toast.FindAll([System.Windows.Automation.TreeScope]::Descendants, $TextCondition) | ForEach-Object { $_.Current.Name })
     foreach ($app in Get-AppSounds) {
       foreach ($name in $names) {
-        if ($name -eq $app.name -or $name.StartsWith("$($app.name),")) { return $app }
+        if ($name -ceq $app.name -or $name.StartsWith("$($app.name),", [StringComparison]::Ordinal)) { return $app }
       }
     }
-  } catch {}
+  } catch {
+    if (-not $script:MatchErrorLogged) { Write-Log "could not read a notification: $_"; $script:MatchErrorLogged = $true }
+  }
   $null
 }
 
@@ -159,7 +165,8 @@ function Get-FreeSound([string]$Name) {
 
 function Build-Menu {
   $Menu.Items.Clear()
-  $status = if ($Config.enabled) { 'Listening for ' + ((Get-AppSounds | ForEach-Object { $_.name }) -join ', ') } else { 'Paused' }
+  $names = @(Get-AppSounds | ForEach-Object { $_.name })
+  $status = if (-not $Config.enabled) { 'Paused' } elseif ($names) { 'Listening for ' + ($names -join ', ') } else { 'No apps selected' }
   $header = New-Item-With "Pling · $status" $null
   $header.Enabled = $false
   [void]$Menu.Items.Add($header)
