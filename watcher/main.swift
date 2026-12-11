@@ -29,7 +29,7 @@ func log(_ message: String) {
 enum Settings {
   static var config = Config()
   static var configModified: Date?
-  static var players: [String: AVAudioPlayer] = [:]
+  static var current: AVAudioPlayer?
 
   static func reloadIfChanged() {
     let modified = (try? FileManager.default.attributesOfItem(atPath: configURL.path))?[.modificationDate] as? Date
@@ -54,15 +54,12 @@ enum Settings {
     }
   }
 
-  static func preparedPlayer(for sound: String) -> AVAudioPlayer? {
-    if let cached = players[sound] { return cached }
+  static func loadPlayer(for sound: String) -> AVAudioPlayer? {
     let url = soundsURL.appendingPathComponent(sound)
     guard let loaded = try? AVAudioPlayer(contentsOf: url) else {
       log("cannot load sound: \(url.path)")
       return nil
     }
-    loaded.prepareToPlay()
-    players[sound] = loaded
     return loaded
   }
 
@@ -70,11 +67,11 @@ enum Settings {
     guard config.enabled else { return }
     let chosen = config.sound(for: app)
     let sound = config.shuffle ? (allSounds().randomElement() ?? chosen) : chosen
-    let played = preparedPlayer(for: sound).map { (sound, $0) } ?? preparedPlayer(for: config.sound).map { (config.sound, $0) }
+    let played = loadPlayer(for: sound).map { (sound, $0) } ?? loadPlayer(for: config.sound).map { (config.sound, $0) }
     guard let (path, player) = played else { return }
     player.volume = Float(config.volume)
-    player.currentTime = 0
     player.play()
+    current = player
     log("\(app.name) banner appeared, played \(path)")
   }
 
@@ -182,7 +179,6 @@ enum Watcher {
 try? FileManager.default.createDirectory(at: soundsURL, withIntermediateDirectories: true)
 Settings.reloadIfChanged()
 Settings.writeStatus(accessibility: false)
-Settings.config.appSounds.forEach { _ = Settings.preparedPlayer(for: Settings.config.sound(for: $0)) }
 
 let promptKey = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
 if !AXIsProcessTrustedWithOptions([promptKey: true] as CFDictionary) {
